@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
     private WebView webView;
     private FrameLayout fullscreen, mapContainer;
     private View customView;
+    private WebView mapWeb;
+    private boolean webMapCentred = false;
     private WebChromeClient.CustomViewCallback customCallback;
 
     private TextView tvTime, tvDate, tvSpeed, tvWeatherTemp, tvWeatherText;
@@ -187,6 +189,7 @@ public class MainActivity extends Activity {
         }
         if (mediaController != null) mediaController.unregisterCallback(mediaCallback);
         webView.destroy();
+        if (mapWeb != null) mapWeb.destroy();
         super.onDestroy();
     }
 
@@ -273,6 +276,7 @@ public class MainActivity extends Activity {
                 tvSpeed.setText(String.valueOf(kmh));
             }
             if (!weatherFromGps) loadWeather();
+            if (!webMapCentred && mapWeb != null && mapWeb.getParent() != null) loadWebMap();
         }
 
         @Override
@@ -370,6 +374,8 @@ public class MainActivity extends Activity {
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
         ws.setSupportZoom(false);
+        // Look like normal Chrome, not an embedded WebView, so Google allows signing in
+        ws.setUserAgentString(chromeUserAgent(ws.getUserAgentString()));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         webView.setBackgroundColor(Color.BLACK);
@@ -417,6 +423,11 @@ public class MainActivity extends Activity {
         findViewById(R.id.ytApp).setOnClickListener(v -> launchPackage(YT_PKG));
     }
 
+    static String chromeUserAgent(String ua) {
+        if (ua == null) return null;
+        return ua.replace("; wv", "").replaceAll("Version/\\d+(\\.\\d+)* ", "");
+    }
+
     private void hideCustomView() {
         if (customView == null) return;
         fullscreen.removeView(customView);
@@ -444,7 +455,7 @@ public class MainActivity extends Activity {
         if (id != -1 && widgetManager.getAppWidgetInfo(id) != null) {
             showWidget(id);
         } else {
-            showMapPlaceholder();
+            showWebMap();
         }
 
         findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
@@ -457,23 +468,53 @@ public class MainActivity extends Activity {
     }
 
     private void showMapPlaceholder() {
+        showWebMap();
+    }
+
+    /** Live Yandex map (with traffic) inside the panel, centred on the car. */
+    private void showWebMap() {
         mapContainer.removeAllViews();
-        TextView t = new TextView(this);
-        t.setText("Tap here to add the\nYandex Navigator widget");
-        t.setTextColor(getColor(R.color.text_dim));
-        t.setTextSize(20);
-        t.setGravity(Gravity.CENTER);
-        t.setOnClickListener(v -> pickWidget());
-        mapContainer.addView(t, new FrameLayout.LayoutParams(
+        if (mapWeb == null) {
+            mapWeb = new WebView(this);
+            WebSettings ws = mapWeb.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setGeolocationEnabled(true);
+            ws.setUserAgentString(chromeUserAgent(ws.getUserAgentString()));
+            mapWeb.setBackgroundColor(Color.parseColor("#1d2433"));
+            mapWeb.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    String scheme = request.getUrl().getScheme();
+                    return !("http".equals(scheme) || "https".equals(scheme));
+                }
+            });
+            mapWeb.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onGeolocationPermissionsShowPrompt(String origin,
+                        android.webkit.GeolocationPermissions.Callback callback) {
+                    callback.invoke(origin, true, false);
+                }
+            });
+            loadWebMap();
+        }
+        ViewGroup parent = (ViewGroup) mapWeb.getParent();
+        if (parent != null) parent.removeView(mapWeb);
+        mapContainer.addView(mapWeb, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void loadWebMap() {
+        if (mapWeb == null) return;
+        double lat = lastLocation != null ? lastLocation.getLatitude() : DEFAULT_LAT;
+        double lon = lastLocation != null ? lastLocation.getLongitude() : DEFAULT_LON;
+        mapWeb.loadUrl(String.format(Locale.US,
+                "https://yandex.uz/maps/?l=trf&ll=%.6f%%2C%.6f&z=16", lon, lat));
+        webMapCentred = lastLocation != null;
     }
 
     private void pickWidget() {
         final List<AppWidgetProviderInfo> all = new ArrayList<>(widgetManager.getInstalledProviders());
-        if (all.isEmpty()) {
-            Toast.makeText(this, "No widgets installed", Toast.LENGTH_LONG).show();
-            return;
-        }
         final PackageManager pm = getPackageManager();
         // Yandex Navigator / Yandex Maps first
         Collections.sort(all, (a, b) -> {
@@ -481,7 +522,8 @@ public class MainActivity extends Activity {
             if (ra != rb) return ra - rb;
             return a.loadLabel(pm).compareToIgnoreCase(b.loadLabel(pm));
         });
-        String[] labels = new String[all.size()];
+        String[] labels = new String[all.size() + 1];
+        labels[0] = "Yandex map — live, with traffic (default)";
         for (int i = 0; i < all.size(); i++) {
             AppWidgetProviderInfo info = all.get(i);
             String app;
@@ -490,13 +532,23 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 app = info.provider.getPackageName();
             }
-            labels[i] = app + " — " + info.loadLabel(pm);
+            labels[i + 1] = app + " — " + info.loadLabel(pm);
         }
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Choose widget for the map panel")
-                .setItems(labels, (d, which) -> bindWidget(all.get(which)))
+                .setTitle("What should the map panel show?")
+                .setItems(labels, (d, which) -> {
+                    if (which == 0) useWebMap();
+                    else bindWidget(all.get(which - 1));
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void useWebMap() {
+        int old = prefs.getInt("map_widget", -1);
+        if (old != -1) widgetHost.deleteAppWidgetId(old);
+        prefs.edit().putInt("map_widget", -1).apply();
+        showWebMap();
     }
 
     private static int rank(String pkg) {
