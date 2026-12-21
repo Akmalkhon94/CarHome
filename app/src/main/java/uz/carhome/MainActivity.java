@@ -213,8 +213,9 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Home pressed while already on the home screen: show both panels again
-        if (customView == null && (ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
+        if (customView == null && (ytExpanded || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
             changeLayout(() -> {
+                setYtExpanded(false);
                 ytCard.setVisibility(View.VISIBLE);
                 mapCard.setVisibility(View.VISIBLE);
             });
@@ -227,8 +228,9 @@ public class MainActivity extends Activity {
             hideCustomView();
         } else if (webView.canGoBack()) {
             webView.goBack();
-        } else if (ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
+        } else if (ytExpanded || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
             changeLayout(() -> {
+                setYtExpanded(false);
                 ytCard.setVisibility(View.VISIBLE);
                 mapCard.setVisibility(View.VISIBLE);
             });
@@ -483,7 +485,7 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.ytExpand).setOnClickListener(v -> changeLayout(() -> {
             ytCard.setVisibility(View.VISIBLE);
-            mapCard.setVisibility(mapCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            setYtExpanded(!ytExpanded);
         }));
         // long-press Home in the panel: reload the page if YouTube ever gets stuck
         findViewById(R.id.ytHome).setOnLongClickListener(v -> {
@@ -507,6 +509,76 @@ public class MainActivity extends Activity {
             return out.toString("UTF-8");
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    // ---------------------------------------------------------------- enlarged YouTube (16:9)
+
+    private boolean ytExpanded = false;
+    private View[] gadgetCards;
+    private ViewGroup.LayoutParams[] gadgetParams;
+    private ViewGroup.LayoutParams ytCardParams;
+
+    /**
+     * Enlarged mode: the YouTube panel gets the full height and a 16:9 width so
+     * the whole video fits; the clock, speed, weather and music cards move into a
+     * column on the right, and the music card hides its cover to stay compact.
+     */
+    private void setYtExpanded(boolean on) {
+        LinearLayout row2 = findViewById(R.id.row2);
+        LinearLayout side = findViewById(R.id.sideColumn);
+        ImageView btn = findViewById(R.id.ytExpand);
+        if (gadgetCards == null) {
+            gadgetCards = new View[]{findViewById(R.id.clockCard), findViewById(R.id.gaugeCard),
+                    findViewById(R.id.weatherCard), findViewById(R.id.musicCard)};
+            gadgetParams = new ViewGroup.LayoutParams[gadgetCards.length];
+            for (int i = 0; i < gadgetCards.length; i++) gadgetParams[i] = gadgetCards[i].getLayoutParams();
+            ytCardParams = ytCard.getLayoutParams();
+        }
+        if (on == ytExpanded) return;
+        ytExpanded = on;
+        float d = getResources().getDisplayMetrics().density;
+        if (on) {
+            mapCard.setVisibility(View.GONE);
+            for (View c : gadgetCards) {
+                ((ViewGroup) c.getParent()).removeView(c);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+                int m = (int) (6 * d);
+                lp.setMargins(m, m, m, m);
+                side.addView(c, lp);
+            }
+            row2.setVisibility(View.GONE);
+            side.setVisibility(View.VISIBLE);
+            ivArt.setVisibility(View.GONE);
+            btn.setImageResource(R.drawable.ic_fullscreen_exit);
+            final View row1 = findViewById(R.id.row1);
+            final View frame = findViewById(R.id.ytFrame);
+            row1.post(() -> {
+                // frame height minus YouTube's own top bar = video height; width = 16:9 of that
+                int frameH = row1.getHeight() - (int) ((12 + 58 + 8) * d);
+                int videoW = (int) ((frameH - 48 * d) * 16f / 9f);
+                int cardW = videoW + (int) (16 * d);
+                int maxW = row1.getWidth() - (int) (300 * d); // keep the gadget column usable
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        Math.min(cardW, maxW), ViewGroup.LayoutParams.MATCH_PARENT, 0);
+                int m = (int) (6 * d);
+                lp.setMargins(m, m, m, m);
+                ytCard.setLayoutParams(lp);
+            });
+        } else {
+            side.removeAllViews();
+            side.setVisibility(View.GONE);
+            for (int i = 0; i < gadgetCards.length; i++) {
+                ViewGroup parent = (ViewGroup) gadgetCards[i].getParent();
+                if (parent != null) parent.removeView(gadgetCards[i]);
+                row2.addView(gadgetCards[i], gadgetParams[i]);
+            }
+            row2.setVisibility(View.VISIBLE);
+            ytCard.setLayoutParams(ytCardParams);
+            mapCard.setVisibility(View.VISIBLE);
+            ivArt.setVisibility(View.VISIBLE);
+            btn.setImageResource(R.drawable.ic_fullscreen);
         }
     }
 
@@ -567,6 +639,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
         findViewById(R.id.mapOpen).setOnClickListener(v -> launchPackage(NAVI_PKG));
         findViewById(R.id.mapExpand).setOnClickListener(v -> changeLayout(() -> {
+            if (ytExpanded) setYtExpanded(false);
             mapCard.setVisibility(View.VISIBLE);
             ytCard.setVisibility(ytCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
         }));

@@ -12,6 +12,7 @@
 
         <!-- Row 1: YouTube + Map -->
         <LinearLayout
+            android:id="@+id/row1"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
@@ -111,15 +112,25 @@
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/map_frame" />
             </LinearLayout>
+            <!-- Gadgets move here when YouTube is enlarged -->
+            <LinearLayout
+                android:id="@+id/sideColumn"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Row 2: gadgets -->
         <LinearLayout
+            android:id="@+id/row2"
             android:layout_width="match_parent"
             android:layout_height="134dp"
             android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/clockCard"
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -136,6 +147,7 @@
             </LinearLayout>
 
             <FrameLayout
+                android:id="@+id/gaugeCard"
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -194,6 +206,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/musicCard"
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
