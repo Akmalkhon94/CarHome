@@ -79,3 +79,39 @@
     if (m && m.paused && !m.ended) { var p = m.play(); if (p && p.catch) p.catch(function () {}); }
   };
 })();
+
+// 6. Theater / full-screen views: pin YouTube's player to the whole panel so the
+//    video is fully visible at its own ratio (only on watch pages).
+(function () {
+  if (window.__carhomeFit) return;
+  var CSS =
+    'html.carhome-fit.carhome-watch #player-container-id,' +
+    'html.carhome-fit.carhome-watch .player-container{position:fixed!important;top:0!important;left:0!important;' +
+    'right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-height:none!important;' +
+    'min-height:0!important;padding:0!important;margin:0!important;z-index:2147483000!important;' +
+    'background:#000!important;transform:none!important}' +
+    'html.carhome-fit.carhome-watch #player,html.carhome-fit.carhome-watch #movie_player,' +
+    'html.carhome-fit.carhome-watch .html5-video-player,html.carhome-fit.carhome-watch .html5-video-container' +
+    '{width:100%!important;height:100%!important;max-height:none!important;padding:0!important;margin:0!important}' +
+    'html.carhome-fit.carhome-watch video.html5-main-video,html.carhome-fit.carhome-watch .html5-video-container video' +
+    '{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}' +
+    'html.carhome-fit.carhome-watch body{overflow:hidden!important}';
+  function watchClass() {
+    var on = /^\/watch/.test(location.pathname);
+    document.documentElement.classList.toggle('carhome-watch', on);
+  }
+  setInterval(watchClass, 500);
+  window.__carhomeFit = function (on) {
+    var st = document.getElementById('carhome-fit-css');
+    if (on && !st) {
+      st = document.createElement('style');
+      st.id = 'carhome-fit-css';
+      st.textContent = CSS;
+      (document.head || document.documentElement).appendChild(st);
+    }
+    watchClass();
+    document.documentElement.classList.toggle('carhome-fit', !!on);
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 500);
+  };
+})();

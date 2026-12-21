@@ -5,6 +5,7 @@
     android:background="@drawable/bg">
 
     <LinearLayout
+        android:id="@+id/main"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
@@ -26,7 +27,7 @@
                 android:layout_weight="1.15"
                 android:orientation="vertical">
 
-                <LinearLayout style="@style/CardHeader">
+                <LinearLayout android:id="@+id/ytHeader" style="@style/CardHeader">
                     <ImageView style="@style/Badge" android:background="@drawable/badge_yt"
                         android:src="@drawable/ic_play" />
                     <LinearLayout
@@ -62,9 +63,15 @@
 
             <LinearLayout
                 android:id="@+id/mapCard"
-                style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+            <LinearLayout
+                android:id="@+id/mapInner"
+                style="@style/Card"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -112,14 +119,14 @@
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/map_frame" />
             </LinearLayout>
-            <!-- Gadgets move here when YouTube is enlarged -->
-            <LinearLayout
-                android:id="@+id/sideColumn"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:visibility="gone" />
+                <!-- Theater view: compact clock, speed, weather and music under the map -->
+                <LinearLayout
+                    android:id="@+id/sideColumn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Row 2: gadgets -->
@@ -298,4 +305,27 @@
         android:background="#000000"
         android:elevation="20dp"
         android:visibility="gone" />
+
+    <!-- Full-screen view: exit button -->
+    <LinearLayout
+        android:id="@+id/btnExitFull"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/btn_icon_pill"
+        android:elevation="24dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="16dp"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp"
+            android:src="@drawable/ic_fullscreen_exit" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="6dp" android:text="Exit full screen"
+            android:textColor="@color/text" android:textSize="14sp" />
+    </LinearLayout>
 </FrameLayout>

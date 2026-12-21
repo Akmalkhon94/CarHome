@@ -213,9 +213,9 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Home pressed while already on the home screen: show both panels again
-        if (customView == null && (ytExpanded || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
+        if (customView == null && (ytMode != YT_NORMAL || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
             changeLayout(() -> {
-                setYtExpanded(false);
+                setYtMode(YT_NORMAL);
                 ytCard.setVisibility(View.VISIBLE);
                 mapCard.setVisibility(View.VISIBLE);
             });
@@ -228,9 +228,9 @@ public class MainActivity extends Activity {
             hideCustomView();
         } else if (webView.canGoBack()) {
             webView.goBack();
-        } else if (ytExpanded || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
+        } else if (ytMode != YT_NORMAL || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
             changeLayout(() -> {
-                setYtExpanded(false);
+                setYtMode(YT_NORMAL);
                 ytCard.setVisibility(View.VISIBLE);
                 mapCard.setVisibility(View.VISIBLE);
             });
@@ -446,6 +446,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(keepPlayingJs, null);
+                if (ytMode != YT_NORMAL) view.evaluateJavascript("window.__carhomeFit&&window.__carhomeFit(true)", null);
             }
         });
 
@@ -483,10 +484,8 @@ public class MainActivity extends Activity {
         findViewById(R.id.ytBack).setOnClickListener(v -> {
             if (webView.canGoBack()) webView.goBack();
         });
-        findViewById(R.id.ytExpand).setOnClickListener(v -> changeLayout(() -> {
-            ytCard.setVisibility(View.VISIBLE);
-            setYtExpanded(!ytExpanded);
-        }));
+        findViewById(R.id.ytExpand).setOnClickListener(v -> cycleYtMode());
+        findViewById(R.id.btnExitFull).setOnClickListener(v -> changeLayout(() -> setYtMode(YT_NORMAL)));
         // long-press Home in the panel: reload the page if YouTube ever gets stuck
         findViewById(R.id.ytHome).setOnLongClickListener(v -> {
             webView.reload();
@@ -512,21 +511,41 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------------------------------------------------------------- enlarged YouTube (16:9)
+    // ---------------------------------------------------------------- YouTube views: normal / theater / full screen
 
-    private boolean ytExpanded = false;
+    static final int YT_NORMAL = 0, YT_THEATER = 1, YT_FULL = 2;
+    private int ytMode = YT_NORMAL;
     private View[] gadgetCards;
     private ViewGroup.LayoutParams[] gadgetParams;
-    private ViewGroup.LayoutParams ytCardParams;
+    private ViewGroup.LayoutParams ytCardParams, ytFrameParams;
+    private LinearLayout theaterTopRow;
 
-    /**
-     * Enlarged mode: the YouTube panel gets the full height and a 16:9 width so
-     * the whole video fits; the clock, speed, weather and music cards move into a
-     * column on the right, and the music card hides its cover to stay compact.
-     */
-    private void setYtExpanded(boolean on) {
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private static void size(View v, int w, int h) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        lp.width = w;
+        lp.height = h;
+        v.setLayoutParams(lp);
+    }
+
+    /** Size button: Normal → Theater → Full screen → Normal. */
+    private void cycleYtMode() {
+        int next = (ytMode + 1) % 3;
+        changeLayout(() -> setYtMode(next));
+        String[] names = {"Normal view", "Theater view", "Full screen · Back or the button on top to exit"};
+        Toast.makeText(this, names[next], Toast.LENGTH_SHORT).show();
+    }
+
+    private void setYtMode(int mode) {
         LinearLayout row2 = findViewById(R.id.row2);
         LinearLayout side = findViewById(R.id.sideColumn);
+        View main = findViewById(R.id.main);
+        View header = findViewById(R.id.ytHeader);
+        View frame = findViewById(R.id.ytFrame);
+        View exitBtn = findViewById(R.id.btnExitFull);
         ImageView btn = findViewById(R.id.ytExpand);
         if (gadgetCards == null) {
             gadgetCards = new View[]{findViewById(R.id.clockCard), findViewById(R.id.gaugeCard),
@@ -534,52 +553,113 @@ public class MainActivity extends Activity {
             gadgetParams = new ViewGroup.LayoutParams[gadgetCards.length];
             for (int i = 0; i < gadgetCards.length; i++) gadgetParams[i] = gadgetCards[i].getLayoutParams();
             ytCardParams = ytCard.getLayoutParams();
+            ytFrameParams = frame.getLayoutParams();
         }
-        if (on == ytExpanded) return;
-        ytExpanded = on;
-        float d = getResources().getDisplayMetrics().density;
-        if (on) {
-            mapCard.setVisibility(View.GONE);
-            for (View c : gadgetCards) {
-                ((ViewGroup) c.getParent()).removeView(c);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-                int m = (int) (6 * d);
-                lp.setMargins(m, m, m, m);
-                side.addView(c, lp);
-            }
-            row2.setVisibility(View.GONE);
-            side.setVisibility(View.VISIBLE);
-            ivArt.setVisibility(View.GONE);
-            btn.setImageResource(R.drawable.ic_fullscreen_exit);
-            final View row1 = findViewById(R.id.row1);
-            final View frame = findViewById(R.id.ytFrame);
-            row1.post(() -> {
-                // frame height minus YouTube's own top bar = video height; width = 16:9 of that
-                int frameH = row1.getHeight() - (int) ((12 + 58 + 8) * d);
-                int videoW = (int) ((frameH - 48 * d) * 16f / 9f);
-                int cardW = videoW + (int) (16 * d);
-                int maxW = row1.getWidth() - (int) (300 * d); // keep the gadget column usable
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        Math.min(cardW, maxW), ViewGroup.LayoutParams.MATCH_PARENT, 0);
-                int m = (int) (6 * d);
-                lp.setMargins(m, m, m, m);
-                ytCard.setLayoutParams(lp);
-            });
-        } else {
-            side.removeAllViews();
-            side.setVisibility(View.GONE);
-            for (int i = 0; i < gadgetCards.length; i++) {
-                ViewGroup parent = (ViewGroup) gadgetCards[i].getParent();
+        ytMode = mode;
+
+        // ---- back to the normal layout first
+        for (int i = 0; i < gadgetCards.length; i++) {
+            ViewGroup parent = (ViewGroup) gadgetCards[i].getParent();
+            if (parent != row2) {
                 if (parent != null) parent.removeView(gadgetCards[i]);
                 row2.addView(gadgetCards[i], gadgetParams[i]);
             }
-            row2.setVisibility(View.VISIBLE);
-            ytCard.setLayoutParams(ytCardParams);
-            mapCard.setVisibility(View.VISIBLE);
-            ivArt.setVisibility(View.VISIBLE);
-            btn.setImageResource(R.drawable.ic_fullscreen);
         }
+        side.removeAllViews();
+        if (theaterTopRow != null) theaterTopRow.removeAllViews();
+        side.setVisibility(View.GONE);
+        row2.setVisibility(View.VISIBLE);
+        dock.setVisibility(View.VISIBLE);
+        mapCard.setVisibility(View.VISIBLE);
+        ytCard.setVisibility(View.VISIBLE);
+        header.setVisibility(View.VISIBLE);
+        ytCard.setBackgroundResource(R.drawable.card);
+        ytCard.setElevation(dp(6));
+        ytCard.setLayoutParams(ytCardParams);
+        frame.setLayoutParams(ytFrameParams);
+        frame.setClipToOutline(true);
+        main.setPadding(dp(6), dp(6), dp(6), dp(6));
+        exitBtn.setVisibility(View.GONE);
+        setGadgetsCompact(false);
+        btn.setImageResource(R.drawable.ic_fullscreen);
+
+        if (mode == YT_THEATER) {
+            // YouTube: full height, exactly 16:9. Right column: narrow map + compact gadgets.
+            int availH = main.getHeight() - dp(12) - (dock.getHeight() + dp(12));
+            int frameH = availH - dp(12 + 58 + 8);
+            int cardW = Math.round(frameH * 16f / 9f) + dp(16);
+            int maxW = main.getWidth() - dp(12) - dp(12) - dp(280);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    Math.min(cardW, maxW), ViewGroup.LayoutParams.MATCH_PARENT, 0);
+            lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            ytCard.setLayoutParams(lp);
+
+            row2.removeAllViews();
+            row2.setVisibility(View.GONE);
+            if (theaterTopRow == null) {
+                theaterTopRow = new LinearLayout(this);
+                theaterTopRow.setOrientation(LinearLayout.HORIZONTAL);
+            }
+            theaterTopRow.addView(gadgetCards[0], cardLp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            theaterTopRow.addView(gadgetCards[1], cardLp(dp(100), ViewGroup.LayoutParams.MATCH_PARENT, 0));
+            side.addView(theaterTopRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)));
+            side.addView(gadgetCards[2], cardLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(80), 0));
+            side.addView(gadgetCards[3], cardLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(84), 0));
+            side.setVisibility(View.VISIBLE);
+            setGadgetsCompact(true);
+            btn.setImageResource(R.drawable.ic_fullscreen);
+        } else if (mode == YT_FULL) {
+            // Only the video: no header, no frame, no map, no gadgets, no dock.
+            row2.setVisibility(View.GONE);
+            dock.setVisibility(View.GONE);
+            mapCard.setVisibility(View.GONE);
+            header.setVisibility(View.GONE);
+            ytCard.setBackground(null);
+            ytCard.setElevation(0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            ytCard.setLayoutParams(lp);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+            frame.setLayoutParams(flp);
+            frame.setClipToOutline(false);
+            main.setPadding(0, 0, 0, 0);
+            exitBtn.setAlpha(1f);
+            exitBtn.setVisibility(View.VISIBLE);
+            exitBtn.animate().alpha(0.35f).setStartDelay(3000).setDuration(600).start();
+        }
+        webView.evaluateJavascript("window.__carhomeFit&&window.__carhomeFit(" + (mode != YT_NORMAL) + ")", null);
+    }
+
+    private LinearLayout.LayoutParams cardLp(int w, int h, float weight) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h, weight);
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        return lp;
+    }
+
+    /** Smaller text and buttons for the theater-view side column. */
+    private void setGadgetsCompact(boolean c) {
+        tvTime.setTextSize(c ? 34 : 62);
+        tvDate.setTextSize(c ? 11 : 14);
+        tvWeatherTemp.setTextSize(c ? 28 : 44);
+        tvWeatherText.setTextSize(c ? 11 : 13);
+        tvCity.setTextSize(c ? 11 : 13);
+        tvHiLo.setVisibility(c ? View.GONE : View.VISIBLE);
+        size(ivWeather, dp(c ? 44 : 68), dp(c ? 44 : 68));
+        tvTrack.setTextSize(c ? 15 : 19);
+        tvArtist.setTextSize(c ? 12 : 14);
+        ivArt.setVisibility(c ? View.GONE : View.VISIBLE);
+        View prev = findViewById(R.id.btnPrev), next = findViewById(R.id.btnNext);
+        size(prev, dp(c ? 38 : 50), dp(c ? 38 : 50));
+        size(next, dp(c ? 38 : 50), dp(c ? 38 : 50));
+        size(btnPlay, dp(c ? 48 : 64), dp(c ? 48 : 64));
+        int sp = dp(c ? 10 : 13), pp = dp(c ? 13 : 17);
+        prev.setPadding(sp, sp, sp, sp);
+        next.setPadding(sp, sp, sp, sp);
+        btnPlay.setPadding(pp, pp, pp, pp);
+        View music = findViewById(R.id.musicCard);
+        music.setPadding(dp(c ? 12 : 16), 0, dp(c ? 8 : 14), 0);
+        View info = findViewById(R.id.musicInfo);
+        ((ViewGroup.MarginLayoutParams) info.getLayoutParams()).setMarginStart(dp(c ? 0 : 14));
+        info.requestLayout();
     }
 
     /**
@@ -639,7 +719,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
         findViewById(R.id.mapOpen).setOnClickListener(v -> launchPackage(NAVI_PKG));
         findViewById(R.id.mapExpand).setOnClickListener(v -> changeLayout(() -> {
-            if (ytExpanded) setYtExpanded(false);
+            if (ytMode != YT_NORMAL) setYtMode(YT_NORMAL);
             mapCard.setVisibility(View.VISIBLE);
             ytCard.setVisibility(ytCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
         }));
