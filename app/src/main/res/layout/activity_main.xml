@@ -103,7 +103,7 @@
                         <ImageView android:layout_width="20dp" android:layout_height="20dp"
                             android:src="@drawable/ic_nav" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp" android:text="Navigate"
+                            android:id="@+id/navLabel" android:layout_marginStart="6dp" android:text="Navigate"
                             android:textColor="@color/text" android:textSize="15sp"
                             android:fontFamily="sans-serif-medium" />
                     </LinearLayout>

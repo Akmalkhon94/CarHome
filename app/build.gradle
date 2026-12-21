@@ -10,8 +10,8 @@ android {
         applicationId 'uz.carhome'
         minSdk 26
         targetSdk 29
-        versionCode 8
-        versionName '1.6'
+        versionCode 9
+        versionName '1.7'
     }
 
     buildTypes {

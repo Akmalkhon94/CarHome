@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
     private boolean mediaAccess = false;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private boolean compactDate = false;
+    private final SimpleDateFormat shortDateFmt = new SimpleDateFormat("EEE · d MMM", Locale.getDefault());
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE · d MMMM", Locale.getDefault());
 
     // ---------------------------------------------------------------- lifecycle
@@ -252,7 +254,7 @@ public class MainActivity extends Activity {
         public void run() {
             Date now = new Date();
             tvTime.setText(timeFmt.format(now));
-            tvDate.setText(dateFmt.format(now).toUpperCase(Locale.getDefault()));
+            tvDate.setText((compactDate ? shortDateFmt : dateFmt).format(now).toUpperCase(Locale.getDefault()));
             if (lastFixTime != 0 && SystemClock.elapsedRealtime() - lastFixTime > 5000) {
                 gauge.setSpeed(0);
             }
@@ -644,6 +646,16 @@ public class MainActivity extends Activity {
         tvWeatherText.setTextSize(c ? 11 : 13);
         tvCity.setTextSize(c ? 11 : 13);
         tvHiLo.setVisibility(c ? View.GONE : View.VISIBLE);
+        tvWeatherText.setVisibility(c ? View.GONE : View.VISIBLE);
+        // narrow map header: no subtitle, no widget button, icon-only Navigate
+        mapSub.setVisibility(c ? View.GONE : View.VISIBLE);
+        findViewById(R.id.mapChange).setVisibility(c ? View.GONE : View.VISIBLE);
+        findViewById(R.id.navLabel).setVisibility(c ? View.GONE : View.VISIBLE);
+        View nav = findViewById(R.id.mapOpen);
+        nav.setPadding(dp(c ? 11 : 12), 0, dp(c ? 11 : 16), 0);
+        compactDate = c;
+        handler.removeCallbacks(tick);
+        handler.post(tick);
         size(ivWeather, dp(c ? 44 : 68), dp(c ? 44 : 68));
         tvTrack.setTextSize(c ? 15 : 19);
         tvArtist.setTextSize(c ? 12 : 14);
