@@ -360,6 +360,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     ivWeather.setImageResource(weatherIcon(code, day));
                     tvWeatherTemp.setText(temp + "°");
+                    ((ImageView) findViewById(R.id.ivClockWx)).setImageResource(weatherIcon(code, day));
+                    ((TextView) findViewById(R.id.tvClockWx)).setText(temp + "°");
                     tvHiLo.setText(hiLo);
                     tvWeatherText.setText(weatherText(code) + " · " + wind + " km/h");
                     if (city != null) cityName = city;
@@ -561,13 +563,11 @@ public class MainActivity extends Activity {
         ytMode = mode;
 
         // ---- back to the normal layout first
-        for (int i = 0; i < gadgetCards.length; i++) {
-            ViewGroup parent = (ViewGroup) gadgetCards[i].getParent();
-            if (parent != row2) {
-                if (parent != null) parent.removeView(gadgetCards[i]);
-                row2.addView(gadgetCards[i], gadgetParams[i]);
-            }
+        for (View c : gadgetCards) {
+            ViewGroup parent = (ViewGroup) c.getParent();
+            if (parent != null) parent.removeView(c);
         }
+        for (int i = 0; i < gadgetCards.length; i++) row2.addView(gadgetCards[i], gadgetParams[i]);
         side.removeAllViews();
         if (theaterTopRow != null) theaterTopRow.removeAllViews();
         side.setVisibility(View.GONE);
@@ -605,9 +605,10 @@ public class MainActivity extends Activity {
             }
             theaterTopRow.addView(gadgetCards[0], cardLp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             theaterTopRow.addView(gadgetCards[1], cardLp(dp(100), ViewGroup.LayoutParams.MATCH_PARENT, 0));
-            side.addView(theaterTopRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)));
-            side.addView(gadgetCards[2], cardLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(80), 0));
-            side.addView(gadgetCards[3], cardLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(84), 0));
+            // weather moves into the clock card, so the map gets one card more of height
+            side.addView(theaterTopRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(108)));
+            row2.addView(gadgetCards[2], gadgetParams[2]); // parked, row2 is hidden
+            side.addView(gadgetCards[3], cardLp(ViewGroup.LayoutParams.MATCH_PARENT, dp(68), 0));
             side.setVisibility(View.VISIBLE);
             setGadgetsCompact(true);
             btn.setImageResource(R.drawable.ic_fullscreen);
@@ -647,6 +648,8 @@ public class MainActivity extends Activity {
         tvCity.setTextSize(c ? 11 : 13);
         tvHiLo.setVisibility(c ? View.GONE : View.VISIBLE);
         tvWeatherText.setVisibility(c ? View.GONE : View.VISIBLE);
+        findViewById(R.id.clockWx).setVisibility(c ? View.VISIBLE : View.GONE);
+        tvArtist.setVisibility(c ? View.GONE : View.VISIBLE);
         // narrow map header: no subtitle, no widget button, icon-only Navigate
         mapSub.setVisibility(c ? View.GONE : View.VISIBLE);
         findViewById(R.id.mapChange).setVisibility(c ? View.GONE : View.VISIBLE);
@@ -657,14 +660,14 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(tick);
         handler.post(tick);
         size(ivWeather, dp(c ? 44 : 68), dp(c ? 44 : 68));
-        tvTrack.setTextSize(c ? 15 : 19);
+        tvTrack.setTextSize(c ? 14 : 19);
         tvArtist.setTextSize(c ? 12 : 14);
         ivArt.setVisibility(c ? View.GONE : View.VISIBLE);
         View prev = findViewById(R.id.btnPrev), next = findViewById(R.id.btnNext);
-        size(prev, dp(c ? 38 : 50), dp(c ? 38 : 50));
-        size(next, dp(c ? 38 : 50), dp(c ? 38 : 50));
-        size(btnPlay, dp(c ? 48 : 64), dp(c ? 48 : 64));
-        int sp = dp(c ? 10 : 13), pp = dp(c ? 13 : 17);
+        size(prev, dp(c ? 34 : 50), dp(c ? 34 : 50));
+        size(next, dp(c ? 34 : 50), dp(c ? 34 : 50));
+        size(btnPlay, dp(c ? 44 : 64), dp(c ? 44 : 64));
+        int sp = dp(c ? 9 : 13), pp = dp(c ? 12 : 17);
         prev.setPadding(sp, sp, sp, sp);
         next.setPadding(sp, sp, sp, sp);
         btnPlay.setPadding(pp, pp, pp, pp);

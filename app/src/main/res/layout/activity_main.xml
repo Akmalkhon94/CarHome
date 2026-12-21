@@ -151,6 +151,24 @@
                     android:letterSpacing="0.02" android:text="00:00" />
                 <TextView android:id="@+id/tvDate" style="@style/SmallLabel"
                     android:layout_marginTop="8dp" android:letterSpacing="0.12" android:text="" />
+                <!-- Theater view: weather shown here, the weather card is hidden -->
+                <LinearLayout
+                    android:id="@+id/clockWx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+                    <ImageView android:id="@+id/ivClockWx"
+                        android:layout_width="22dp" android:layout_height="22dp"
+                        android:src="@drawable/wx_partly" />
+                    <TextView android:id="@+id/tvClockWx"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:textColor="@color/text" android:textSize="15sp"
+                        android:text="--°" />
+                </LinearLayout>
             </LinearLayout>
 
             <FrameLayout
