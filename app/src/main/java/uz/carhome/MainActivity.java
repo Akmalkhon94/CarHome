@@ -40,6 +40,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -85,8 +86,12 @@ public class MainActivity extends Activity {
     private boolean webMapCentred = false;
     private WebChromeClient.CustomViewCallback customCallback;
 
-    private TextView tvTime, tvDate, tvSpeed, tvWeatherTemp, tvWeatherText;
-    private TextView tvTrack, tvArtist, btnPlay;
+    private TextView tvTime, tvDate, tvWeatherTemp, tvWeatherText, tvCity, tvHiLo;
+    private TextView tvTrack, tvArtist, ytSub, mapSub;
+    private ImageView btnPlay, ivWeather, ivArt;
+    private ProgressBar pbMusic;
+    private SpeedGaugeView gauge;
+    private String cityName = null;
     private LinearLayout dock;
 
     private AppWidgetManager widgetManager;
@@ -104,7 +109,7 @@ public class MainActivity extends Activity {
     private boolean mediaAccess = false;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
-    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault());
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE · d MMMM", Locale.getDefault());
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -121,7 +126,17 @@ public class MainActivity extends Activity {
         mapContainer = findViewById(R.id.mapContainer);
         tvTime = findViewById(R.id.tvTime);
         tvDate = findViewById(R.id.tvDate);
-        tvSpeed = findViewById(R.id.tvSpeed);
+        gauge = findViewById(R.id.gauge);
+        tvCity = findViewById(R.id.tvCity);
+        tvHiLo = findViewById(R.id.tvHiLo);
+        ivWeather = findViewById(R.id.ivWeather);
+        ivArt = findViewById(R.id.ivArt);
+        pbMusic = findViewById(R.id.pbMusic);
+        ytSub = findViewById(R.id.ytSub);
+        mapSub = findViewById(R.id.mapSub);
+        findViewById(R.id.ytFrame).setClipToOutline(true);
+        findViewById(R.id.mapContainer).setClipToOutline(true);
+        findViewById(R.id.ivArt).setClipToOutline(true);
         tvWeatherTemp = findViewById(R.id.tvWeatherTemp);
         tvWeatherText = findViewById(R.id.tvWeatherText);
         tvTrack = findViewById(R.id.tvTrack);
@@ -229,12 +244,11 @@ public class MainActivity extends Activity {
         public void run() {
             Date now = new Date();
             tvTime.setText(timeFmt.format(now));
-            String d = dateFmt.format(now);
-            if (d.length() > 0) d = d.substring(0, 1).toUpperCase(Locale.getDefault()) + d.substring(1);
-            tvDate.setText(d);
+            tvDate.setText(dateFmt.format(now).toUpperCase(Locale.getDefault()));
             if (lastFixTime != 0 && SystemClock.elapsedRealtime() - lastFixTime > 5000) {
-                tvSpeed.setText("0");
+                gauge.setSpeed(0);
             }
+            updateMusicProgress();
             handler.postDelayed(this, 1000);
         }
     };
@@ -273,7 +287,7 @@ public class MainActivity extends Activity {
                 lastFixTime = SystemClock.elapsedRealtime();
                 int kmh = l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0;
                 if (kmh < 2) kmh = 0; // hide GPS jitter when parked
-                tvSpeed.setText(String.valueOf(kmh));
+                gauge.setSpeed(kmh);
             }
             if (!weatherFromGps) loadWeather();
             if (!webMapCentred && mapWeb != null && mapWeb.getParent() != null) loadWebMap();
@@ -311,7 +325,8 @@ public class MainActivity extends Activity {
             try {
                 URL url = new URL(String.format(Locale.US,
                         "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                                + "&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto",
+                                + "&current=temperature_2m,weather_code,wind_speed_10m,is_day"
+                                + "&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto",
                         lat, lon));
                 c = (HttpURLConnection) url.openConnection();
                 c.setConnectTimeout(10000);
@@ -321,13 +336,24 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
                 r.close();
-                JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
+                JSONObject root = new JSONObject(sb.toString());
+                JSONObject cur = root.getJSONObject("current");
                 final long temp = Math.round(cur.getDouble("temperature_2m"));
                 final int code = cur.getInt("weather_code");
                 final long wind = Math.round(cur.getDouble("wind_speed_10m"));
+                final boolean day = cur.optInt("is_day", 1) == 1;
+                JSONObject daily = root.optJSONObject("daily");
+                final String hiLo = daily == null ? "" :
+                        "↑ " + Math.round(daily.getJSONArray("temperature_2m_max").getDouble(0)) + "°\n↓ "
+                                + Math.round(daily.getJSONArray("temperature_2m_min").getDouble(0)) + "°";
+                final String city = fromGps ? cityFor(lat, lon) : null;
                 runOnUiThread(() -> {
-                    tvWeatherTemp.setText(weatherIcon(code) + " " + temp + "°");
-                    tvWeatherText.setText(weatherText(code) + " · wind " + wind + " km/h");
+                    ivWeather.setImageResource(weatherIcon(code, day));
+                    tvWeatherTemp.setText(temp + "°");
+                    tvHiLo.setText(hiLo);
+                    tvWeatherText.setText(weatherText(code) + " · " + wind + " km/h");
+                    if (city != null) cityName = city;
+                    tvCity.setText(cityName != null ? cityName : (fromGps ? "" : "Tashkent"));
                     if (fromGps) weatherFromGps = true;
                 });
             } catch (Exception e) {
@@ -338,16 +364,33 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private static String weatherIcon(int code) {
-        if (code == 0) return "☀";
-        if (code <= 3) return "⛅";
-        if (code == 45 || code == 48) return "🌫";
-        if (code >= 51 && code <= 67) return "🌧";
-        if (code >= 71 && code <= 77) return "❄";
-        if (code >= 80 && code <= 82) return "🌦";
-        if (code == 85 || code == 86) return "🌨";
-        if (code >= 95) return "⛈";
-        return "☁";
+    private static int weatherIcon(int code, boolean day) {
+        if (code == 0) return day ? R.drawable.wx_sun : R.drawable.wx_moon;
+        if (code <= 2) return day ? R.drawable.wx_partly : R.drawable.wx_partly_night;
+        if (code == 3) return R.drawable.wx_cloudy;
+        if (code == 45 || code == 48) return R.drawable.wx_fog;
+        if (code >= 51 && code <= 67) return R.drawable.wx_rain;
+        if (code >= 71 && code <= 77) return R.drawable.wx_snow;
+        if (code >= 80 && code <= 82) return R.drawable.wx_rain;
+        if (code == 85 || code == 86) return R.drawable.wx_snow;
+        if (code >= 95) return R.drawable.wx_storm;
+        return R.drawable.wx_cloudy;
+    }
+
+    /** City name for the weather card; null if the system has no geocoder or no internet. */
+    private String cityFor(double lat, double lon) {
+        try {
+            if (!android.location.Geocoder.isPresent()) return null;
+            List<android.location.Address> a = new android.location.Geocoder(this, Locale.getDefault())
+                    .getFromLocation(lat, lon, 1);
+            if (a == null || a.isEmpty()) return null;
+            android.location.Address ad = a.get(0);
+            if (ad.getLocality() != null) return ad.getLocality();
+            if (ad.getSubAdminArea() != null) return ad.getSubAdminArea();
+            return ad.getAdminArea();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String weatherText(int code) {
@@ -406,6 +449,13 @@ public class MainActivity extends Activity {
             @Override
             public void onHideCustomView() {
                 hideCustomView();
+            }
+
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                if (title == null) return;
+                String t = title.replace(" - YouTube", "").trim();
+                ytSub.setText(t.isEmpty() || t.equals("YouTube") ? "Home" : t);
             }
         });
 
@@ -474,6 +524,7 @@ public class MainActivity extends Activity {
     /** Live Yandex map (with traffic) inside the panel, centred on the car. */
     private void showWebMap() {
         mapContainer.removeAllViews();
+        mapSub.setText("Yandex · Traffic");
         if (mapWeb == null) {
             mapWeb = new WebView(this);
             WebSettings ws = mapWeb.getSettings();
@@ -605,6 +656,7 @@ public class MainActivity extends Activity {
             return;
         }
         AppWidgetHostView hv = widgetHost.createView(getApplicationContext(), id, info);
+        mapSub.setText(info.loadLabel(getPackageManager()));
         hv.setPadding(0, 0, 0, 0);
         mapContainer.removeAllViews();
         mapContainer.addView(hv, new FrameLayout.LayoutParams(
@@ -706,7 +758,9 @@ public class MainActivity extends Activity {
         if (mediaController == null) {
             tvTrack.setText("Nothing playing");
             tvArtist.setText("");
-            btnPlay.setText("▶");
+            btnPlay.setImageResource(R.drawable.ic_play);
+            showArt(null);
+            pbMusic.setProgress(0);
             return;
         }
         MediaMetadata md = mediaController.getMetadata();
@@ -715,7 +769,43 @@ public class MainActivity extends Activity {
         tvTrack.setText(title != null && !title.isEmpty() ? title : appLabel(mediaController.getPackageName()));
         tvArtist.setText(artist != null ? artist : "");
         tvTrack.setSelected(true);
-        btnPlay.setText(isPlaying() ? "⏸" : "▶");
+        btnPlay.setImageResource(isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+        android.graphics.Bitmap art = null;
+        if (md != null) {
+            art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (art == null) art = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        }
+        showArt(art);
+        updateMusicProgress();
+    }
+
+    private void showArt(android.graphics.Bitmap art) {
+        if (art != null) {
+            ivArt.setPadding(0, 0, 0, 0);
+            ivArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            ivArt.setImageBitmap(art);
+        } else {
+            int p = (int) (23 * getResources().getDisplayMetrics().density);
+            ivArt.setPadding(p, p, p, p);
+            ivArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ivArt.setImageResource(R.drawable.ic_music);
+        }
+    }
+
+    private void updateMusicProgress() {
+        if (mediaController == null || pbMusic == null) return;
+        MediaMetadata md = mediaController.getMetadata();
+        PlaybackState st = mediaController.getPlaybackState();
+        long dur = md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0;
+        if (dur <= 0 || st == null) {
+            pbMusic.setProgress(0);
+            return;
+        }
+        long pos = st.getPosition();
+        if (st.getState() == PlaybackState.STATE_PLAYING) {
+            pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+        }
+        pbMusic.setProgress((int) Math.max(0, Math.min(1000, pos * 1000 / dur)));
     }
 
     private boolean isPlaying() {
@@ -760,29 +850,45 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setBackgroundResource(R.drawable.btn);
+            Drawable tileBg = getDrawable(R.drawable.btn).mutate();
+            tileBg.setAlpha(0);
+            item.setBackground(tileBg);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            lp.setMargins((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (4 * d));
+            lp.setMargins((int) (4 * d), (int) (5 * d), (int) (4 * d), (int) (5 * d));
             item.setLayoutParams(lp);
+            item.setOnTouchListener((v, e) -> {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) v.getBackground().setAlpha(255);
+                else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                        || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) v.getBackground().setAlpha(0);
+                return false;
+            });
 
             ImageView icon = new ImageView(this);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
             icon.setLayoutParams(ilp);
+            icon.setElevation(3 * d);
 
             TextView label = new TextView(this);
-            label.setTextColor(getColor(R.color.text_dim));
+            label.setTextColor(0xFFAEB9D0);
             label.setTextSize(12);
             label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setGravity(Gravity.CENTER);
+            label.setPadding((int) (4 * d), (int) (4 * d), (int) (4 * d), 0);
 
+            int pad = (int) (12 * d);
             if (APPS_SLOT.equals(pkg)) {
-                icon.setImageResource(android.R.drawable.ic_dialog_dialer);
-                icon.setColorFilter(Color.WHITE);
+                icon.setBackgroundResource(R.drawable.dock_tile);
+                icon.setPadding(pad, pad, pad, pad);
+                icon.setImageResource(R.drawable.ic_apps);
                 label.setText("All apps");
             } else if (pkg.isEmpty() || !isInstalled(pkg)) {
-                icon.setImageResource(android.R.drawable.ic_input_add);
-                icon.setColorFilter(Color.WHITE);
-                label.setText(pkg.isEmpty() ? "Add app" : "Not installed");
+                icon.setBackgroundResource(R.drawable.dock_add);
+                icon.setPadding(pad, pad, pad, pad);
+                icon.setImageResource(R.drawable.ic_add);
+                icon.setColorFilter(0x8CFFFFFF);
+                icon.setElevation(0);
+                label.setText(pkg.isEmpty() ? "Add" : "Not installed");
             } else {
                 Drawable dr = appIcon(pkg);
                 if (dr != null) icon.setImageDrawable(dr);
