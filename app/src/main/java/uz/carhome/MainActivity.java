@@ -179,6 +179,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!mediaAccess) setupMediaSessions();
         tvTrack.setSelected(true); // start marquee
+        webView.evaluateJavascript("window.__carhomeHold=false", null);
     }
 
     @Override
@@ -492,7 +493,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "YouTube reloaded", Toast.LENGTH_SHORT).show();
             return true;
         });
-        findViewById(R.id.ytApp).setOnClickListener(v -> launchPackage(YT_PKG));
+        findViewById(R.id.ytApp).setOnClickListener(v -> openInYouTubeApp());
     }
 
     /** Script from assets/keep_playing.js, injected into every YouTube page. */
@@ -686,6 +687,40 @@ public class MainActivity extends Activity {
         return ua.replace("; wv", "").replaceAll("Version/\\d+(\\.\\d+)* ", "");
     }
 
+    /** Dock YouTube button: show YouTube here, in theater view, instead of leaving Car Home. */
+    private void showYouTubePanel() {
+        if (customView != null) return;
+        if (ytMode == YT_THEATER && ytCard.getVisibility() == View.VISIBLE) return;
+        changeLayout(() -> setYtMode(YT_THEATER));
+    }
+
+    /** Panel ↗ button: pause the panel and continue the same video in the YouTube app. */
+    private void openInYouTubeApp() {
+        final String url = webView.getUrl();
+        webView.evaluateJavascript(
+                "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{v[i].pause()}catch(e){}}"
+                        + "var m=document.querySelector('video');return m?Math.floor(m.currentTime):0})()", r -> {
+            int t = 0;
+            try {
+                t = Integer.parseInt(r == null ? "0" : r.trim());
+            } catch (Exception ignored) {
+            }
+            Intent i = null;
+            if (url != null && (url.contains("/watch") || url.contains("/shorts/"))) {
+                String u = url.replace("://m.youtube.com", "://www.youtube.com");
+                if (t > 5 && url.contains("/watch")) u += (u.contains("?") ? "&" : "?") + "t=" + t;
+                i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u));
+                i.setPackage(YT_PKG);
+            }
+            if (i != null && i.resolveActivity(getPackageManager()) != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } else {
+                launchPackage(YT_PKG);
+            }
+        });
+    }
+
     private void hideCustomView() {
         if (customView == null) return;
         fullscreen.removeView(customView);
@@ -700,7 +735,9 @@ public class MainActivity extends Activity {
         super.onPause();
         String url = webView.getUrl();
         if (url != null) prefs.edit().putString("yt_last", url).apply();
-        // the video is not paused here, so its sound keeps playing while another app is open
+        // The video keeps playing while another app is open, but Car Home stops
+        // forcing it to resume, so it never fights an app that takes the sound.
+        webView.evaluateJavascript("window.__carhomeHold=true", null);
     }
 
     // ---------------------------------------------------------------- map panel (hosts an app widget)
@@ -1111,7 +1148,8 @@ public class MainActivity extends Activity {
                 } else if (pkg.isEmpty() || !isInstalled(pkg)) {
                     pickDockApp(slot);
                 } else {
-                    launchPackage(pkg);
+                    if (YT_PKG.equals(pkg)) showYouTubePanel();
+                    else launchPackage(pkg);
                 }
             });
             item.setOnLongClickListener(v -> {

@@ -40,9 +40,9 @@
   document.addEventListener('pause', function (e) {
     var v = e.target;
     if (!v || v.tagName !== 'VIDEO' || v.ended) return;
-    if (Date.now() - lastTouch < 1500 || Date.now() < blockedUntil) return;
+    if (window.__carhomeHold || Date.now() - lastTouch < 1500 || Date.now() < blockedUntil) return;
     setTimeout(function () {
-      if (mainVideo() !== v || !v.paused || v.ended || Date.now() - lastTouch < 1500) return;
+      if (window.__carhomeHold || mainVideo() !== v || !v.paused || v.ended || Date.now() - lastTouch < 1500) return;
       var all = document.querySelectorAll('video');
       for (var i = 0; i < all.length; i++) if (all[i] !== v && !all[i].paused) return;
       var now = Date.now();
