@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        keepPlayingJs = loadAsset("keep_playing.js");
         prefs = getSharedPreferences("carhome", MODE_PRIVATE);
 
         ytCard = findViewById(R.id.ytCard);
@@ -212,9 +213,11 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Home pressed while already on the home screen: show both panels again
-        if (customView == null) {
-            ytCard.setVisibility(View.VISIBLE);
-            mapCard.setVisibility(View.VISIBLE);
+        if (customView == null && (ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
+            changeLayout(() -> {
+                ytCard.setVisibility(View.VISIBLE);
+                mapCard.setVisibility(View.VISIBLE);
+            });
         }
     }
 
@@ -225,8 +228,10 @@ public class MainActivity extends Activity {
         } else if (webView.canGoBack()) {
             webView.goBack();
         } else if (ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
-            ytCard.setVisibility(View.VISIBLE);
-            mapCard.setVisibility(View.VISIBLE);
+            changeLayout(() -> {
+                ytCard.setVisibility(View.VISIBLE);
+                mapCard.setVisibility(View.VISIBLE);
+            });
         }
         // a launcher never closes itself on Back
     }
@@ -433,12 +438,12 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                view.evaluateJavascript(KEEP_PLAYING_JS, null);
+                view.evaluateJavascript(keepPlayingJs, null);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript(KEEP_PLAYING_JS, null);
+                view.evaluateJavascript(keepPlayingJs, null);
             }
         });
 
@@ -476,34 +481,53 @@ public class MainActivity extends Activity {
         findViewById(R.id.ytBack).setOnClickListener(v -> {
             if (webView.canGoBack()) webView.goBack();
         });
-        findViewById(R.id.ytExpand).setOnClickListener(v -> {
+        findViewById(R.id.ytExpand).setOnClickListener(v -> changeLayout(() -> {
             ytCard.setVisibility(View.VISIBLE);
             mapCard.setVisibility(mapCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        }));
+        // long-press Home in the panel: reload the page if YouTube ever gets stuck
+        findViewById(R.id.ytHome).setOnLongClickListener(v -> {
+            webView.reload();
+            Toast.makeText(this, "YouTube reloaded", Toast.LENGTH_SHORT).show();
+            return true;
         });
         findViewById(R.id.ytApp).setOnClickListener(v -> launchPackage(YT_PKG));
     }
 
+    /** Script from assets/keep_playing.js, injected into every YouTube page. */
+    private String keepPlayingJs = "";
+    private boolean resumeYtWhenShown = false;
+
+    private String loadAsset(String name) {
+        try (java.io.InputStream in = getAssets().open(name)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     /**
-     * Stops YouTube from pausing on its own: the page always reports itself as
-     * visible and focused, and a video paused without a touch (audio focus loss,
-     * page "hidden") is resumed after 1.5 s. A pause the user taps stays.
+     * Changes the panel layout without breaking the video: remembers whether it was
+     * playing, applies the change, then lets YouTube re-measure and resumes it.
      */
-    static final String KEEP_PLAYING_JS =
-            "(function(){if(window.__carhome)return;window.__carhome=1;"
-            + "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});"
-            + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});"
-            + "Object.defineProperty(document,'webkitHidden',{get:function(){return false},configurable:true});"
-            + "Document.prototype.hasFocus=function(){return true};}catch(e){}"
-            + "['visibilitychange','webkitvisibilitychange','pagehide','freeze'].forEach(function(t){"
-            + "window.addEventListener(t,function(e){e.stopImmediatePropagation()},true);"
-            + "document.addEventListener(t,function(e){e.stopImmediatePropagation()},true);});"
-            + "window.addEventListener('blur',function(e){if(e.target===window)e.stopImmediatePropagation()},true);"
-            + "var last=0;['touchstart','touchend','mousedown','keydown','click'].forEach(function(t){"
-            + "document.addEventListener(t,function(){last=Date.now()},true);});"
-            + "document.addEventListener('pause',function(e){var v=e.target;"
-            + "if(!v||v.tagName!=='VIDEO'||v.ended||Date.now()-last<1500)return;"
-            + "setTimeout(function(){if(v.paused&&!v.ended&&Date.now()-last>1500){var p=v.play();if(p&&p.catch)p.catch(function(){});}},1500);"
-            + "},true);})();";
+    private void changeLayout(Runnable change) {
+        webView.evaluateJavascript("window.__carhomeState?window.__carhomeState():'idle'", r -> {
+            boolean playing = r != null && r.contains("playing");
+            change.run();
+            if (ytCard.getVisibility() != View.VISIBLE) {
+                if (playing) resumeYtWhenShown = true;
+            } else if (playing || resumeYtWhenShown) {
+                resumeYtWhenShown = false;
+                webView.postDelayed(() -> webView.evaluateJavascript(
+                        "window.__carhomeResume&&window.__carhomeResume()", null), 800);
+            }
+            mapContainer.postDelayed(this::resizeWidget, 300);
+        });
+    }
 
     static String chromeUserAgent(String ua) {
         if (ua == null) return null;
@@ -542,11 +566,10 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
         findViewById(R.id.mapOpen).setOnClickListener(v -> launchPackage(NAVI_PKG));
-        findViewById(R.id.mapExpand).setOnClickListener(v -> {
+        findViewById(R.id.mapExpand).setOnClickListener(v -> changeLayout(() -> {
             mapCard.setVisibility(View.VISIBLE);
             ytCard.setVisibility(ytCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-            mapContainer.postDelayed(this::resizeWidget, 300);
-        });
+        }));
     }
 
     private void showMapPlaceholder() {
