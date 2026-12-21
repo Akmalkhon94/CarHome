@@ -430,6 +430,16 @@ public class MainActivity extends Activity {
                 // keep web pages inside the panel; ignore intent://, market:// and app links
                 return !("http".equals(scheme) || "https".equals(scheme));
             }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(KEEP_PLAYING_JS, null);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(KEEP_PLAYING_JS, null);
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -472,6 +482,28 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.ytApp).setOnClickListener(v -> launchPackage(YT_PKG));
     }
+
+    /**
+     * Stops YouTube from pausing on its own: the page always reports itself as
+     * visible and focused, and a video paused without a touch (audio focus loss,
+     * page "hidden") is resumed after 1.5 s. A pause the user taps stays.
+     */
+    static final String KEEP_PLAYING_JS =
+            "(function(){if(window.__carhome)return;window.__carhome=1;"
+            + "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});"
+            + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});"
+            + "Object.defineProperty(document,'webkitHidden',{get:function(){return false},configurable:true});"
+            + "Document.prototype.hasFocus=function(){return true};}catch(e){}"
+            + "['visibilitychange','webkitvisibilitychange','pagehide','freeze'].forEach(function(t){"
+            + "window.addEventListener(t,function(e){e.stopImmediatePropagation()},true);"
+            + "document.addEventListener(t,function(e){e.stopImmediatePropagation()},true);});"
+            + "window.addEventListener('blur',function(e){if(e.target===window)e.stopImmediatePropagation()},true);"
+            + "var last=0;['touchstart','touchend','mousedown','keydown','click'].forEach(function(t){"
+            + "document.addEventListener(t,function(){last=Date.now()},true);});"
+            + "document.addEventListener('pause',function(e){var v=e.target;"
+            + "if(!v||v.tagName!=='VIDEO'||v.ended||Date.now()-last<1500)return;"
+            + "setTimeout(function(){if(v.paused&&!v.ended&&Date.now()-last>1500){var p=v.play();if(p&&p.catch)p.catch(function(){});}},1500);"
+            + "},true);})();";
 
     static String chromeUserAgent(String ua) {
         if (ua == null) return null;
