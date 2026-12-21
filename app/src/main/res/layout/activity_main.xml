@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <!-- Row 1: YouTube + Map -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/ytCard"
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.15"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/CardHeader">
+                    <TextView style="@style/CardTitle" android:text="▶  YouTube" />
+                    <TextView android:id="@+id/ytBack" style="@style/HeaderBtn" android:text="←" />
+                    <TextView android:id="@+id/ytHome" style="@style/HeaderBtn" android:text="⌂" />
+                    <TextView android:id="@+id/ytExpand" style="@style/HeaderBtn" android:text="⤢" />
+                    <TextView android:id="@+id/ytApp" style="@style/HeaderBtn" android:text="App" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:id="@+id/ytFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="#000000">
+
+                    <WebView
+                        android:id="@+id/webview"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/mapCard"
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/CardHeader">
+                    <TextView style="@style/CardTitle" android:text="➤  Navigator" />
+                    <TextView android:id="@+id/mapChange" style="@style/HeaderBtn" android:text="Widget" />
+                    <TextView android:id="@+id/mapExpand" style="@style/HeaderBtn" android:text="⤢" />
+                    <TextView android:id="@+id/mapOpen" style="@style/HeaderBtn" android:text="Open" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:id="@+id/mapContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="6dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 2: gadgets -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="128dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView android:id="@+id/tvTime" style="@style/BigValue"
+                    android:textSize="56sp" android:text="00:00" />
+                <TextView android:id="@+id/tvDate" style="@style/SmallLabel"
+                    android:layout_marginTop="4dp" android:text="" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.75"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView android:id="@+id/tvSpeed" style="@style/BigValue"
+                    android:textSize="60sp" android:textStyle="bold" android:text="0" />
+                <TextView style="@style/SmallLabel" android:text="km/h" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/weatherCard"
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <TextView android:id="@+id/tvWeatherTemp" style="@style/BigValue"
+                    android:textSize="46sp" android:text="--°" />
+                <TextView android:id="@+id/tvWeatherText" style="@style/SmallLabel"
+                    android:layout_marginTop="4dp" android:text="Weather" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Card"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.7"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="14dp">
+
+                <LinearLayout
+                    android:id="@+id/musicInfo"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:clickable="true"
+                    android:focusable="true">
+                    <TextView android:id="@+id/tvTrack"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/text"
+                        android:textSize="21sp"
+                        android:singleLine="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:text="Music" />
+                    <TextView android:id="@+id/tvArtist"
+                        style="@style/SmallLabel"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="4dp"
+                        android:text="" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/btnPrev" style="@style/RoundBtn"
+                    android:background="@drawable/btn" android:text="⏮" />
+                <TextView android:id="@+id/btnPlay" style="@style/RoundBtn"
+                    android:layout_width="68dp" android:layout_height="68dp" android:text="▶" />
+                <TextView android:id="@+id/btnNext" style="@style/RoundBtn"
+                    android:background="@drawable/btn" android:text="⏭" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 3: dock -->
+        <LinearLayout
+            android:id="@+id/dock"
+            android:layout_width="match_parent"
+            android:layout_height="84dp"
+            android:gravity="center"
+            android:orientation="horizontal" />
+    </LinearLayout>
+
+    <!-- Fullscreen video -->
+    <FrameLayout
+        android:id="@+id/fullscreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+</FrameLayout>

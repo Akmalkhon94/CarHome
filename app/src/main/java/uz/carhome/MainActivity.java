@@ -1,0 +1,827 @@
+package uz.carhome;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    static final String NAVI_PKG = "ru.yandex.yandexnavi";
+    static final String YT_PKG = "com.google.android.youtube";
+    static final String YT_URL = "https://m.youtube.com/";
+    static final String APPS_SLOT = "__apps__";
+    static final int DOCK_SLOTS = 7;
+
+    static final int HOST_ID = 2026;
+    static final int REQ_BIND = 1;
+    static final int REQ_CONFIG = 2;
+    static final int REQ_PICK_APP = 3;
+    static final int REQ_PERM = 4;
+
+    // Tashkent, used for weather until GPS has a fix
+    static final double DEFAULT_LAT = 41.3111;
+    static final double DEFAULT_LON = 69.2797;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private SharedPreferences prefs;
+
+    private View ytCard, mapCard;
+    private WebView webView;
+    private FrameLayout fullscreen, mapContainer;
+    private View customView;
+    private WebChromeClient.CustomViewCallback customCallback;
+
+    private TextView tvTime, tvDate, tvSpeed, tvWeatherTemp, tvWeatherText;
+    private TextView tvTrack, tvArtist, btnPlay;
+    private LinearLayout dock;
+
+    private AppWidgetManager widgetManager;
+    private AppWidgetHost widgetHost;
+    private int pendingWidgetId = -1;
+    private int pendingDockSlot = -1;
+
+    private LocationManager locationManager;
+    private Location lastLocation;
+    private long lastFixTime = 0;
+    private boolean weatherFromGps = false;
+
+    private MediaSessionManager sessionManager;
+    private MediaController mediaController;
+    private boolean mediaAccess = false;
+
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault());
+
+    // ---------------------------------------------------------------- lifecycle
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        prefs = getSharedPreferences("carhome", MODE_PRIVATE);
+
+        ytCard = findViewById(R.id.ytCard);
+        mapCard = findViewById(R.id.mapCard);
+        webView = findViewById(R.id.webview);
+        fullscreen = findViewById(R.id.fullscreen);
+        mapContainer = findViewById(R.id.mapContainer);
+        tvTime = findViewById(R.id.tvTime);
+        tvDate = findViewById(R.id.tvDate);
+        tvSpeed = findViewById(R.id.tvSpeed);
+        tvWeatherTemp = findViewById(R.id.tvWeatherTemp);
+        tvWeatherText = findViewById(R.id.tvWeatherText);
+        tvTrack = findViewById(R.id.tvTrack);
+        tvArtist = findViewById(R.id.tvArtist);
+        btnPlay = findViewById(R.id.btnPlay);
+        dock = findViewById(R.id.dock);
+
+        setupYouTube();
+        setupMap();
+        setupMusicButtons();
+        buildDock();
+
+        findViewById(R.id.weatherCard).setOnClickListener(v -> loadWeather());
+
+        locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (hasLocationPermission()) {
+            startLocation();
+        } else {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_PERM);
+        }
+
+        handler.post(tick);
+        handler.post(weatherLoop);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        try {
+            widgetHost.startListening();
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!mediaAccess) setupMediaSessions();
+        tvTrack.setSelected(true); // start marquee
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        try {
+            widgetHost.stopListening();
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        try {
+            locationManager.removeUpdates(locationListener);
+        } catch (Exception ignored) {
+        }
+        if (sessionManager != null) {
+            try {
+                sessionManager.removeOnActiveSessionsChangedListener(sessionsListener);
+            } catch (Exception ignored) {
+            }
+        }
+        if (mediaController != null) mediaController.unregisterCallback(mediaCallback);
+        webView.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // Home pressed while already on the home screen: show both panels again
+        if (customView == null) {
+            ytCard.setVisibility(View.VISIBLE);
+            mapCard.setVisibility(View.VISIBLE);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (customView != null) {
+            hideCustomView();
+        } else if (webView.canGoBack()) {
+            webView.goBack();
+        } else if (ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE) {
+            ytCard.setVisibility(View.VISIBLE);
+            mapCard.setVisibility(View.VISIBLE);
+        }
+        // a launcher never closes itself on Back
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERM && hasLocationPermission()) startLocation();
+    }
+
+    // ---------------------------------------------------------------- clock + speed
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            Date now = new Date();
+            tvTime.setText(timeFmt.format(now));
+            String d = dateFmt.format(now);
+            if (d.length() > 0) d = d.substring(0, 1).toUpperCase(Locale.getDefault()) + d.substring(1);
+            tvDate.setText(d);
+            if (lastFixTime != 0 && SystemClock.elapsedRealtime() - lastFixTime > 5000) {
+                tvSpeed.setText("0");
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private void startLocation() {
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locationListener);
+                Location l = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                if (l != null) lastLocation = l;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60000, 100, locationListener);
+                if (lastLocation == null) {
+                    lastLocation = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location l) {
+            lastLocation = l;
+            if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) {
+                lastFixTime = SystemClock.elapsedRealtime();
+                int kmh = l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) : 0;
+                if (kmh < 2) kmh = 0; // hide GPS jitter when parked
+                tvSpeed.setText(String.valueOf(kmh));
+            }
+            if (!weatherFromGps) loadWeather();
+        }
+
+        @Override
+        public void onStatusChanged(String provider, int status, Bundle extras) {
+        }
+
+        @Override
+        public void onProviderEnabled(String provider) {
+        }
+
+        @Override
+        public void onProviderDisabled(String provider) {
+        }
+    };
+
+    // ---------------------------------------------------------------- weather (open-meteo.com, no key)
+
+    private final Runnable weatherLoop = new Runnable() {
+        @Override
+        public void run() {
+            loadWeather();
+            handler.postDelayed(this, 20 * 60 * 1000);
+        }
+    };
+
+    private void loadWeather() {
+        final boolean fromGps = lastLocation != null;
+        final double lat = fromGps ? lastLocation.getLatitude() : DEFAULT_LAT;
+        final double lon = fromGps ? lastLocation.getLongitude() : DEFAULT_LON;
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                URL url = new URL(String.format(Locale.US,
+                        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+                                + "&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto",
+                        lat, lon));
+                c = (HttpURLConnection) url.openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
+                JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
+                final long temp = Math.round(cur.getDouble("temperature_2m"));
+                final int code = cur.getInt("weather_code");
+                final long wind = Math.round(cur.getDouble("wind_speed_10m"));
+                runOnUiThread(() -> {
+                    tvWeatherTemp.setText(weatherIcon(code) + " " + temp + "°");
+                    tvWeatherText.setText(weatherText(code) + " · wind " + wind + " km/h");
+                    if (fromGps) weatherFromGps = true;
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> tvWeatherText.setText("No internet"));
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    private static String weatherIcon(int code) {
+        if (code == 0) return "☀";
+        if (code <= 3) return "⛅";
+        if (code == 45 || code == 48) return "🌫";
+        if (code >= 51 && code <= 67) return "🌧";
+        if (code >= 71 && code <= 77) return "❄";
+        if (code >= 80 && code <= 82) return "🌦";
+        if (code == 85 || code == 86) return "🌨";
+        if (code >= 95) return "⛈";
+        return "☁";
+    }
+
+    private static String weatherText(int code) {
+        if (code == 0) return "Clear";
+        if (code <= 2) return "Partly cloudy";
+        if (code == 3) return "Cloudy";
+        if (code == 45 || code == 48) return "Fog";
+        if (code >= 51 && code <= 57) return "Drizzle";
+        if (code >= 61 && code <= 67) return "Rain";
+        if (code >= 71 && code <= 77) return "Snow";
+        if (code >= 80 && code <= 82) return "Showers";
+        if (code == 85 || code == 86) return "Snow showers";
+        if (code >= 95) return "Thunderstorm";
+        return "Cloudy";
+    }
+
+    // ---------------------------------------------------------------- YouTube panel
+
+    private void setupYouTube() {
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        ws.setSupportZoom(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+        webView.setBackgroundColor(Color.BLACK);
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String scheme = request.getUrl().getScheme();
+                // keep web pages inside the panel; ignore intent://, market:// and app links
+                return !("http".equals(scheme) || "https".equals(scheme));
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                customView = view;
+                customCallback = callback;
+                fullscreen.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                fullscreen.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                hideCustomView();
+            }
+        });
+
+        String last = prefs.getString("yt_last", YT_URL);
+        webView.loadUrl(last != null && last.startsWith("https://") ? last : YT_URL);
+
+        findViewById(R.id.ytHome).setOnClickListener(v -> webView.loadUrl(YT_URL));
+        findViewById(R.id.ytBack).setOnClickListener(v -> {
+            if (webView.canGoBack()) webView.goBack();
+        });
+        findViewById(R.id.ytExpand).setOnClickListener(v -> {
+            ytCard.setVisibility(View.VISIBLE);
+            mapCard.setVisibility(mapCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        });
+        findViewById(R.id.ytApp).setOnClickListener(v -> launchPackage(YT_PKG));
+    }
+
+    private void hideCustomView() {
+        if (customView == null) return;
+        fullscreen.removeView(customView);
+        fullscreen.setVisibility(View.GONE);
+        customView = null;
+        if (customCallback != null) customCallback.onCustomViewHidden();
+        customCallback = null;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        String url = webView.getUrl();
+        if (url != null) prefs.edit().putString("yt_last", url).apply();
+        // the video is not paused here, so its sound keeps playing while another app is open
+    }
+
+    // ---------------------------------------------------------------- map panel (hosts an app widget)
+
+    private void setupMap() {
+        widgetManager = AppWidgetManager.getInstance(this);
+        widgetHost = new AppWidgetHost(getApplicationContext(), HOST_ID);
+
+        int id = prefs.getInt("map_widget", -1);
+        if (id != -1 && widgetManager.getAppWidgetInfo(id) != null) {
+            showWidget(id);
+        } else {
+            showMapPlaceholder();
+        }
+
+        findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
+        findViewById(R.id.mapOpen).setOnClickListener(v -> launchPackage(NAVI_PKG));
+        findViewById(R.id.mapExpand).setOnClickListener(v -> {
+            mapCard.setVisibility(View.VISIBLE);
+            ytCard.setVisibility(ytCard.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            mapContainer.postDelayed(this::resizeWidget, 300);
+        });
+    }
+
+    private void showMapPlaceholder() {
+        mapContainer.removeAllViews();
+        TextView t = new TextView(this);
+        t.setText("Tap here to add the\nYandex Navigator widget");
+        t.setTextColor(getColor(R.color.text_dim));
+        t.setTextSize(20);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> pickWidget());
+        mapContainer.addView(t, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void pickWidget() {
+        final List<AppWidgetProviderInfo> all = new ArrayList<>(widgetManager.getInstalledProviders());
+        if (all.isEmpty()) {
+            Toast.makeText(this, "No widgets installed", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final PackageManager pm = getPackageManager();
+        // Yandex Navigator / Yandex Maps first
+        Collections.sort(all, (a, b) -> {
+            int ra = rank(a.provider.getPackageName()), rb = rank(b.provider.getPackageName());
+            if (ra != rb) return ra - rb;
+            return a.loadLabel(pm).compareToIgnoreCase(b.loadLabel(pm));
+        });
+        String[] labels = new String[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            AppWidgetProviderInfo info = all.get(i);
+            String app;
+            try {
+                app = pm.getApplicationLabel(pm.getApplicationInfo(info.provider.getPackageName(), 0)).toString();
+            } catch (Exception e) {
+                app = info.provider.getPackageName();
+            }
+            labels[i] = app + " — " + info.loadLabel(pm);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Choose widget for the map panel")
+                .setItems(labels, (d, which) -> bindWidget(all.get(which)))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static int rank(String pkg) {
+        if (pkg.startsWith(NAVI_PKG)) return 0;
+        if (pkg.startsWith("ru.yandex")) return 1;
+        return 2;
+    }
+
+    private void bindWidget(AppWidgetProviderInfo info) {
+        int id = widgetHost.allocateAppWidgetId();
+        pendingWidgetId = id;
+        boolean ok = false;
+        try {
+            ok = widgetManager.bindAppWidgetIdIfAllowed(id, info.provider);
+        } catch (Exception ignored) {
+        }
+        if (ok) {
+            configureWidget(id, info);
+        } else {
+            Intent i = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
+            i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+            i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
+            try {
+                startActivityForResult(i, REQ_BIND);
+            } catch (Exception e) {
+                widgetHost.deleteAppWidgetId(id);
+                Toast.makeText(this, "This system does not allow adding widgets", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void configureWidget(int id, AppWidgetProviderInfo info) {
+        if (info != null && info.configure != null) {
+            try {
+                widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        finishWidget(id);
+    }
+
+    private void finishWidget(int id) {
+        int old = prefs.getInt("map_widget", -1);
+        if (old != -1 && old != id) widgetHost.deleteAppWidgetId(old);
+        prefs.edit().putInt("map_widget", id).apply();
+        showWidget(id);
+    }
+
+    private void showWidget(int id) {
+        AppWidgetProviderInfo info = widgetManager.getAppWidgetInfo(id);
+        if (info == null) {
+            showMapPlaceholder();
+            return;
+        }
+        AppWidgetHostView hv = widgetHost.createView(getApplicationContext(), id, info);
+        hv.setPadding(0, 0, 0, 0);
+        mapContainer.removeAllViews();
+        mapContainer.addView(hv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mapContainer.post(this::resizeWidget);
+    }
+
+    private void resizeWidget() {
+        int id = prefs.getInt("map_widget", -1);
+        if (id == -1 || mapContainer.getWidth() == 0) return;
+        float density = getResources().getDisplayMetrics().density;
+        int w = (int) (mapContainer.getWidth() / density);
+        int h = (int) (mapContainer.getHeight() / density);
+        Bundle o = new Bundle();
+        o.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w);
+        o.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, w);
+        o.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, h);
+        o.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, h);
+        try {
+            widgetManager.updateAppWidgetOptions(id, o);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------- music
+
+    private void setupMusicButtons() {
+        findViewById(R.id.btnPrev).setOnClickListener(v -> mediaCommand(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        btnPlay.setOnClickListener(v -> mediaCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        findViewById(R.id.btnNext).setOnClickListener(v -> mediaCommand(KeyEvent.KEYCODE_MEDIA_NEXT));
+        findViewById(R.id.musicInfo).setOnClickListener(v -> {
+            if (!mediaAccess) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Notification access settings not found", Toast.LENGTH_LONG).show();
+                }
+            } else if (mediaController != null && mediaController.getPackageName() != null) {
+                launchPackage(mediaController.getPackageName());
+            }
+        });
+    }
+
+    private void setupMediaSessions() {
+        sessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+        ComponentName cn = new ComponentName(this, MediaListener.class);
+        try {
+            List<MediaController> list = sessionManager.getActiveSessions(cn);
+            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, cn, handler);
+            mediaAccess = true;
+            updateSessions(list);
+        } catch (SecurityException e) {
+            mediaAccess = false;
+            tvTrack.setText("Music");
+            tvArtist.setText("Tap here to show song names");
+        }
+    }
+
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener = this::updateSessions;
+
+    private void updateSessions(List<MediaController> list) {
+        if (mediaController != null) mediaController.unregisterCallback(mediaCallback);
+        mediaController = null;
+        if (list != null && !list.isEmpty()) {
+            mediaController = list.get(0);
+            for (MediaController mc : list) {
+                PlaybackState st = mc.getPlaybackState();
+                if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
+                    mediaController = mc;
+                    break;
+                }
+            }
+        }
+        if (mediaController != null) mediaController.registerCallback(mediaCallback, handler);
+        refreshMedia();
+    }
+
+    private final MediaController.Callback mediaCallback = new MediaController.Callback() {
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            refreshMedia();
+        }
+
+        @Override
+        public void onPlaybackStateChanged(PlaybackState state) {
+            refreshMedia();
+        }
+
+        @Override
+        public void onSessionDestroyed() {
+            if (mediaController != null) mediaController.unregisterCallback(this);
+            mediaController = null;
+            refreshMedia();
+        }
+    };
+
+    private void refreshMedia() {
+        if (!mediaAccess) return;
+        if (mediaController == null) {
+            tvTrack.setText("Nothing playing");
+            tvArtist.setText("");
+            btnPlay.setText("▶");
+            return;
+        }
+        MediaMetadata md = mediaController.getMetadata();
+        String title = md != null ? md.getString(MediaMetadata.METADATA_KEY_TITLE) : null;
+        String artist = md != null ? md.getString(MediaMetadata.METADATA_KEY_ARTIST) : null;
+        tvTrack.setText(title != null && !title.isEmpty() ? title : appLabel(mediaController.getPackageName()));
+        tvArtist.setText(artist != null ? artist : "");
+        tvTrack.setSelected(true);
+        btnPlay.setText(isPlaying() ? "⏸" : "▶");
+    }
+
+    private boolean isPlaying() {
+        if (mediaController == null) return false;
+        PlaybackState st = mediaController.getPlaybackState();
+        return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+    }
+
+    private void mediaCommand(int keyCode) {
+        if (mediaController != null) {
+            MediaController.TransportControls t = mediaController.getTransportControls();
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) t.skipToNext();
+            else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) t.skipToPrevious();
+            else if (isPlaying()) t.pause();
+            else t.play();
+            return;
+        }
+        // no session info: send a media key, the active player (e.g. Bluetooth music) receives it
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        long now = SystemClock.uptimeMillis();
+        am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+        am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+    }
+
+    // ---------------------------------------------------------------- dock
+
+    private String dockSlot(int i) {
+        String def = "";
+        if (i == 0) def = NAVI_PKG;
+        else if (i == 1) def = YT_PKG;
+        else if (i == DOCK_SLOTS - 1) def = APPS_SLOT;
+        return prefs.getString("dock_" + i, def);
+    }
+
+    private void buildDock() {
+        dock.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < DOCK_SLOTS; i++) {
+            final int slot = i;
+            final String pkg = dockSlot(i);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setBackgroundResource(R.drawable.btn);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            lp.setMargins((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (4 * d));
+            item.setLayoutParams(lp);
+
+            ImageView icon = new ImageView(this);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
+            icon.setLayoutParams(ilp);
+
+            TextView label = new TextView(this);
+            label.setTextColor(getColor(R.color.text_dim));
+            label.setTextSize(12);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+
+            if (APPS_SLOT.equals(pkg)) {
+                icon.setImageResource(android.R.drawable.ic_dialog_dialer);
+                icon.setColorFilter(Color.WHITE);
+                label.setText("All apps");
+            } else if (pkg.isEmpty() || !isInstalled(pkg)) {
+                icon.setImageResource(android.R.drawable.ic_input_add);
+                icon.setColorFilter(Color.WHITE);
+                label.setText(pkg.isEmpty() ? "Add app" : "Not installed");
+            } else {
+                Drawable dr = appIcon(pkg);
+                if (dr != null) icon.setImageDrawable(dr);
+                label.setText(appLabel(pkg));
+            }
+            item.addView(icon);
+            item.addView(label);
+
+            item.setOnClickListener(v -> {
+                if (APPS_SLOT.equals(pkg)) {
+                    startActivity(new Intent(this, AppsActivity.class));
+                } else if (pkg.isEmpty() || !isInstalled(pkg)) {
+                    pickDockApp(slot);
+                } else {
+                    launchPackage(pkg);
+                }
+            });
+            item.setOnLongClickListener(v -> {
+                pickDockApp(slot);
+                return true;
+            });
+            dock.addView(item);
+        }
+    }
+
+    private void pickDockApp(int slot) {
+        pendingDockSlot = slot;
+        Intent i = new Intent(this, AppsActivity.class);
+        i.putExtra(AppsActivity.EXTRA_PICK, true);
+        startActivityForResult(i, REQ_PICK_APP);
+    }
+
+    // ---------------------------------------------------------------- results
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BIND) {
+            if (resultCode == RESULT_OK && pendingWidgetId != -1) {
+                configureWidget(pendingWidgetId, widgetManager.getAppWidgetInfo(pendingWidgetId));
+            } else if (pendingWidgetId != -1) {
+                widgetHost.deleteAppWidgetId(pendingWidgetId);
+            }
+        } else if (requestCode == REQ_CONFIG) {
+            if (resultCode == RESULT_OK && pendingWidgetId != -1) {
+                finishWidget(pendingWidgetId);
+            } else if (pendingWidgetId != -1) {
+                widgetHost.deleteAppWidgetId(pendingWidgetId);
+            }
+        } else if (requestCode == REQ_PICK_APP) {
+            if (resultCode == RESULT_OK && data != null && pendingDockSlot >= 0) {
+                String pkg = data.getStringExtra(AppsActivity.EXTRA_PACKAGE);
+                if (pkg != null) {
+                    prefs.edit().putString("dock_" + pendingDockSlot, pkg).apply();
+                    buildDock();
+                }
+            }
+            pendingDockSlot = -1;
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private boolean isInstalled(String pkg) {
+        return getPackageManager().getLaunchIntentForPackage(pkg) != null;
+    }
+
+    private Drawable appIcon(String pkg) {
+        try {
+            return getPackageManager().getApplicationIcon(pkg);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String appLabel(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) {
+            return pkg;
+        }
+    }
+
+    private void launchPackage(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Toast.makeText(this, appLabel(pkg) + " is not installed", Toast.LENGTH_LONG).show();
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+    }
+}
