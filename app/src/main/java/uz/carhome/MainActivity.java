@@ -172,6 +172,8 @@ public class MainActivity extends Activity {
         if ("windows".equals(prefs.getString("panel_mode", "web"))) {
             enterWindowsMode();
             handler.postDelayed(this::openWindows, 1500);
+        } else {
+            handler.postDelayed(this::offerWindowsOnce, 4000);
         }
     }
 
@@ -209,7 +211,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         // With working floating windows, Car Home stays visible behind them and is not stopped.
-        if (windowsMode && SystemClock.elapsedRealtime() - lastWindowLaunch < 2500) windowWentFullScreen = true;
+        if (windowsMode && SystemClock.elapsedRealtime() - lastWindowLaunch < 6000) windowWentFullScreen = true;
         try {
             widgetHost.stopListening();
         } catch (Exception ignored) {
@@ -676,7 +678,11 @@ public class MainActivity extends Activity {
         o.setLaunchBounds(r);
         lastWindowLaunch = SystemClock.elapsedRealtime();
         try {
-            startActivity(i, o.toBundle());
+            Bundle b = o.toBundle();
+            // Android 9+ ignores the bounds on a normal full-screen display unless the
+            // freeform windowing mode (5) is requested too.
+            if (b != null) b.putInt("android.activity.windowingMode", 5);
+            startActivity(i, b);
         } catch (Exception e) {
             Toast.makeText(this, "Could not open " + appLabel(pkg), Toast.LENGTH_LONG).show();
         }
@@ -714,7 +720,28 @@ public class MainActivity extends Activity {
                     enterWindowsMode();
                     handler.postDelayed(this::openWindows, 400);
                 })
+                .setNeutralButton("Open settings", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Developer options are locked: tap the build number 7 times first",
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Asked once after this update, so the windows mode is not hidden behind the clock. */
+    private void offerWindowsOnce() {
+        if (windowsMode || isFinishing() || prefs.getBoolean("windows_offered", false)) return;
+        prefs.edit().putBoolean("windows_offered", true).apply();
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Use the real YouTube and Navigator?")
+                .setMessage("They open as floating windows over the two panels. "
+                        + "You can change this any time: tap the clock.")
+                .setPositiveButton("Turn on", (d, w) -> chooseWindowsMode())
+                .setNegativeButton("Not now", null)
                 .show();
     }
 
@@ -724,7 +751,8 @@ public class MainActivity extends Activity {
                 (windowsMode ? "   " : "✓ ") + "YouTube & map in Car Home panels (web)",
                 (windowsMode ? "✓ " : "   ") + "Real YouTube & Navigator in floating windows",
                 "Check for updates",
-                "Version " + updater.currentVersionName()
+                "Version " + updater.currentVersionName() + " · Android API " + android.os.Build.VERSION.SDK_INT
+                        + " · freeform " + (freeformEnabled() ? "ON" : "OFF")
         };
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Car Home settings")
@@ -1395,6 +1423,7 @@ public class MainActivity extends Activity {
             item.addView(label);
 
             item.setOnClickListener(v -> {
+                lastWindowLaunch = 0;
                 if (APPS_SLOT.equals(pkg)) {
                     startActivity(new Intent(this, AppsActivity.class));
                 } else if (pkg.isEmpty() || !isInstalled(pkg)) {
