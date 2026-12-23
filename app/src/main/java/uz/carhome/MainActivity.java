@@ -165,6 +165,14 @@ public class MainActivity extends Activity {
 
         handler.post(tick);
         handler.post(weatherLoop);
+
+        updater = new Updater(this, prefs);
+        handler.postDelayed(updateLoop, 20000);
+        findViewById(R.id.clockCard).setOnClickListener(v -> showSettings());
+        if ("windows".equals(prefs.getString("panel_mode", "web"))) {
+            enterWindowsMode();
+            handler.postDelayed(this::openWindows, 1500);
+        }
     }
 
     @Override
@@ -181,12 +189,27 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!mediaAccess) setupMediaSessions();
         tvTrack.setSelected(true); // start marquee
-        webView.evaluateJavascript("window.__carhomeHold=false", null);
+        if (windowsMode && windowWentFullScreen) {
+            // Android opened the app full screen instead of as a window
+            exitWindowsMode();
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("Floating windows didn't work")
+                    .setMessage("The app opened full screen instead of in a window, so Car Home "
+                            + "switched back to its own panels. Turn on freeform windows "
+                            + "(tap the clock → Real apps in floating windows for the steps), "
+                            + "restart the head unit and try again.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            windowWentFullScreen = false;
+        }
+        if (!windowsMode) webView.evaluateJavascript("window.__carhomeHold=false", null);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        // With working floating windows, Car Home stays visible behind them and is not stopped.
+        if (windowsMode && SystemClock.elapsedRealtime() - lastWindowLaunch < 2500) windowWentFullScreen = true;
         try {
             widgetHost.stopListening();
         } catch (Exception ignored) {
@@ -207,6 +230,7 @@ public class MainActivity extends Activity {
             }
         }
         if (mediaController != null) mediaController.unregisterCallback(mediaCallback);
+        if (updater != null) updater.release();
         webView.destroy();
         if (mapWeb != null) mapWeb.destroy();
         super.onDestroy();
@@ -215,6 +239,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (windowsMode) {
+            // Home pressed: bring both windows back over their panels
+            handler.postDelayed(this::openWindows, 300);
+            return;
+        }
         // Home pressed while already on the home screen: show both panels again
         if (customView == null && (ytMode != YT_NORMAL || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
             changeLayout(() -> {
@@ -227,6 +256,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (windowsMode) return;
         if (customView != null) {
             hideCustomView();
         } else if (webView.canGoBack()) {
@@ -497,7 +527,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "YouTube reloaded", Toast.LENGTH_SHORT).show();
             return true;
         });
-        findViewById(R.id.ytApp).setOnClickListener(v -> openInYouTubeApp());
+        findViewById(R.id.ytApp).setOnClickListener(v -> {
+            if (windowsMode) openWindow(YT_PKG, ytFrame());
+            else openInYouTubeApp();
+        });
     }
 
     /** Script from assets/keep_playing.js, injected into every YouTube page. */
@@ -515,6 +548,207 @@ public class MainActivity extends Activity {
             return "";
         }
     }
+
+    // ---------------------------------------------------------------- floating windows (real apps)
+    //
+    // In this mode the real YouTube and Yandex Navigator apps open as freeform
+    // windows placed exactly over the two panels. Car Home then pauses its own
+    // web panels completely, so it uses almost no CPU while the apps run.
+    // Rules that keep it from getting stuck:
+    //  - windows are opened only on purpose (start-up, Home, a tap), never in a
+    //    loop from onResume;
+    //  - if Android opens an app full screen instead of as a window, Car Home
+    //    notices and switches back to the web panels by itself.
+
+    private boolean windowsMode = false;
+    private long lastWindowLaunch = 0, lastOpenAll = 0;
+    private boolean windowWentFullScreen = false;
+    private View ytHint, mapHint;
+    private Updater updater;
+
+    private boolean freeformEnabled() {
+        try {
+            if (Settings.Global.getInt(getContentResolver(), "enable_freeform_support", 0) != 0) return true;
+        } catch (Exception ignored) {
+        }
+        return getPackageManager().hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT);
+    }
+
+    private View makeHint(int icon, String text, Runnable onTap) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setBackgroundColor(0xFF0E1424);
+        ImageView i = new ImageView(this);
+        i.setImageResource(icon);
+        i.setColorFilter(0x668C9AB8);
+        v.addView(i, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(getColor(R.color.text_dim));
+        t.setTextSize(15);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(16), dp(10), dp(16), 0);
+        v.addView(t);
+        v.setOnClickListener(x -> onTap.run());
+        return v;
+    }
+
+    private void enterWindowsMode() {
+        windowsMode = true;
+        prefs.edit().putString("panel_mode", "windows").apply();
+        windowWentFullScreen = false;
+        if (ytMode != YT_NORMAL) setYtMode(YT_NORMAL);
+        ytCard.setVisibility(View.VISIBLE);
+        mapCard.setVisibility(View.VISIBLE);
+        if (customView != null) hideCustomView();
+
+        // stop the web panels completely
+        webView.evaluateJavascript("window.__carhomeHold=true;"
+                + "document.querySelectorAll('video').forEach(function(v){try{v.pause()}catch(e){}})", null);
+        handler.postDelayed(() -> {
+            if (!windowsMode) return;
+            webView.onPause();
+            if (mapWeb != null) mapWeb.onPause();
+            webView.pauseTimers();
+        }, 300);
+
+        if (ytHint == null) {
+            ytHint = makeHint(R.drawable.ic_play, "YouTube opens here as a window\nTap to open", () -> openWindow(YT_PKG, ytFrame()));
+            mapHint = makeHint(R.drawable.ic_nav, "Navigator opens here as a window\nTap to open", () -> openWindow(NAVI_PKG, mapContainer));
+        }
+        addOnTop(ytFrame(), ytHint);
+        addOnTop(mapContainer, mapHint);
+
+        for (int id : new int[]{R.id.ytBack, R.id.ytHome, R.id.ytExpand, R.id.mapChange, R.id.mapExpand}) {
+            findViewById(id).setVisibility(View.GONE);
+        }
+        ytSub.setText("Real app · window");
+        mapSub.setText("Yandex Navigator · window");
+    }
+
+    private void exitWindowsMode() {
+        windowsMode = false;
+        prefs.edit().putString("panel_mode", "web").apply();
+        if (ytHint != null) ((ViewGroup) ytFrame()).removeView(ytHint);
+        if (mapHint != null) mapContainer.removeView(mapHint);
+        webView.resumeTimers();
+        webView.onResume();
+        if (mapWeb != null) mapWeb.onResume();
+        webView.evaluateJavascript("window.__carhomeHold=false", null);
+        for (int id : new int[]{R.id.ytBack, R.id.ytHome, R.id.ytExpand, R.id.mapChange, R.id.mapExpand}) {
+            findViewById(id).setVisibility(View.VISIBLE);
+        }
+        ytSub.setText("Home");
+        mapSub.setText(prefs.getInt("map_widget", -1) != -1 ? "Widget" : "Yandex · Traffic");
+    }
+
+    private View ytFrame() {
+        return findViewById(R.id.ytFrame);
+    }
+
+    private static void addOnTop(View container, View child) {
+        ViewGroup g = (ViewGroup) container;
+        if (child.getParent() != null) ((ViewGroup) child.getParent()).removeView(child);
+        g.addView(child, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        child.setElevation(dpStatic(container, 2));
+    }
+
+    private static float dpStatic(View v, float x) {
+        return x * v.getResources().getDisplayMetrics().density;
+    }
+
+    /** Opens an app as a window exactly over the given panel area. */
+    private void openWindow(String pkg, View area) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Toast.makeText(this, appLabel(pkg) + " is not installed", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (area.getWidth() == 0) return;
+        int[] loc = new int[2];
+        area.getLocationOnScreen(loc);
+        android.graphics.Rect r = new android.graphics.Rect(loc[0], loc[1],
+                loc[0] + area.getWidth(), loc[1] + area.getHeight());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+        o.setLaunchBounds(r);
+        lastWindowLaunch = SystemClock.elapsedRealtime();
+        try {
+            startActivity(i, o.toBundle());
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open " + appLabel(pkg), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Navigator first, YouTube 0.7 s later, so the head unit isn't hit by both at once. */
+    private void openWindows() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastOpenAll < 3000) return;
+        lastOpenAll = now;
+        openWindow(NAVI_PKG, mapContainer);
+        handler.postDelayed(() -> {
+            if (windowsMode) openWindow(YT_PKG, ytFrame());
+        }, 700);
+    }
+
+    private void chooseWindowsMode() {
+        if (freeformEnabled()) {
+            enterWindowsMode();
+            handler.postDelayed(this::openWindows, 400);
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Floating windows are off")
+                .setMessage("Turn them on once:\n\n"
+                        + "Settings → Для разработчиков → turn on\n"
+                        + "• Включить окна произвольной формы (freeform windows)\n"
+                        + "• Изменение размера в многооконном режиме (force resizable)\n"
+                        + "then restart the head unit.\n\n"
+                        + "Or from a laptop with ADB:\n"
+                        + "adb shell settings put global enable_freeform_support 1\n"
+                        + "adb shell settings put global force_resizable_activities 1\n"
+                        + "adb reboot")
+                .setPositiveButton("Try anyway", (d, w) -> {
+                    enterWindowsMode();
+                    handler.postDelayed(this::openWindows, 400);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Tap on the clock: settings. */
+    private void showSettings() {
+        String[] items = {
+                (windowsMode ? "   " : "✓ ") + "YouTube & map in Car Home panels (web)",
+                (windowsMode ? "✓ " : "   ") + "Real YouTube & Navigator in floating windows",
+                "Check for updates",
+                "Version " + updater.currentVersionName()
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Car Home settings")
+                .setItems(items, (d, which) -> {
+                    if (which == 0 && windowsMode) {
+                        exitWindowsMode();
+                        Toast.makeText(this, "Close the YouTube and Navigator windows with their ✕",
+                                Toast.LENGTH_LONG).show();
+                    } else if (which == 1 && !windowsMode) {
+                        chooseWindowsMode();
+                    } else if (which == 2) {
+                        updater.check(true);
+                    }
+                })
+                .show();
+    }
+
+    private final Runnable updateLoop = new Runnable() {
+        @Override
+        public void run() {
+            updater.check(false);
+            handler.postDelayed(this, 3L * 3600 * 1000);
+        }
+    };
 
     // ---------------------------------------------------------------- YouTube views: normal / theater / full screen
 
@@ -769,7 +1003,10 @@ public class MainActivity extends Activity {
         }
 
         findViewById(R.id.mapChange).setOnClickListener(v -> pickWidget());
-        findViewById(R.id.mapOpen).setOnClickListener(v -> launchPackage(NAVI_PKG));
+        findViewById(R.id.mapOpen).setOnClickListener(v -> {
+            if (windowsMode) openWindow(NAVI_PKG, mapContainer);
+            else launchPackage(NAVI_PKG);
+        });
         findViewById(R.id.mapExpand).setOnClickListener(v -> changeLayout(() -> {
             if (ytMode != YT_NORMAL) setYtMode(YT_NORMAL);
             mapCard.setVisibility(View.VISIBLE);
@@ -1163,7 +1400,9 @@ public class MainActivity extends Activity {
                 } else if (pkg.isEmpty() || !isInstalled(pkg)) {
                     pickDockApp(slot);
                 } else {
-                    if (YT_PKG.equals(pkg)) showYouTubePanel();
+                    if (windowsMode && YT_PKG.equals(pkg)) openWindow(YT_PKG, ytFrame());
+                    else if (windowsMode && NAVI_PKG.equals(pkg)) openWindow(NAVI_PKG, mapContainer);
+                    else if (YT_PKG.equals(pkg)) showYouTubePanel();
                     else launchPackage(pkg);
                 }
             });

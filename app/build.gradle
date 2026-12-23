@@ -10,14 +10,28 @@ android {
         applicationId 'uz.carhome'
         minSdk 26
         targetSdk 29
-        versionCode 10
-        versionName '1.8'
+        // set by the GitHub build (100 + build number); local builds use 10
+        def vc = (project.findProperty('carhomeVersionCode') ?: '10').toString().toInteger()
+        versionCode vc
+        versionName "2.${vc}"
+    }
+
+    signingConfigs {
+        release {
+            // permanent key, unlocked by the GitHub build (see .github/workflows/build.yml)
+            def ks = System.getenv('CARHOME_KEYSTORE')
+            storeFile ks ? file(ks) : null
+            storePassword System.getenv('KEY_PASS')
+            keyAlias 'carhome'
+            keyPassword System.getenv('KEY_PASS')
+            storeType 'pkcs12'
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig System.getenv('CARHOME_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
         }
     }
 
