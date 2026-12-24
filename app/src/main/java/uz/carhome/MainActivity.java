@@ -113,8 +113,8 @@ public class MainActivity extends Activity {
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private boolean compactDate = false;
-    private final SimpleDateFormat shortDateFmt = new SimpleDateFormat("EEE · d MMM", Locale.getDefault());
-    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE · d MMMM", Locale.getDefault());
+    private final SimpleDateFormat shortDateFmt = new SimpleDateFormat("EEE, d MMM", Locale.getDefault());
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault());
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -291,7 +291,8 @@ public class MainActivity extends Activity {
         public void run() {
             Date now = new Date();
             tvTime.setText(timeFmt.format(now));
-            tvDate.setText((compactDate ? shortDateFmt : dateFmt).format(now).toUpperCase(Locale.getDefault()));
+            String date = (compactDate ? shortDateFmt : dateFmt).format(now);
+            tvDate.setText(date.substring(0, 1).toUpperCase(Locale.getDefault()) + date.substring(1));
             if (lastFixTime != 0 && SystemClock.elapsedRealtime() - lastFixTime > 5000) {
                 gauge.setSpeed(0);
             }
@@ -589,7 +590,7 @@ public class MainActivity extends Activity {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER);
-        v.setBackgroundColor(0xFF0E1424);
+        v.setBackgroundColor(0xFF101317);
         ImageView i = new ImageView(this);
         i.setImageResource(icon);
         i.setColorFilter(0x668C9AB8);
@@ -848,7 +849,7 @@ public class MainActivity extends Activity {
         ytCard.setVisibility(View.VISIBLE);
         header.setVisibility(View.VISIBLE);
         ytCard.setBackgroundResource(R.drawable.card);
-        ytCard.setElevation(dp(6));
+        ytCard.setElevation(0);
         ytCard.setLayoutParams(ytCardParams);
         frame.setLayoutParams(ytFrameParams);
         frame.setClipToOutline(true);
@@ -860,7 +861,7 @@ public class MainActivity extends Activity {
         if (mode == YT_THEATER) {
             // YouTube: full height, exactly 16:9. Right column: narrow map + compact gadgets.
             int availH = main.getHeight() - dp(12) - (dock.getHeight() + dp(12));
-            int frameH = availH - dp(12 + 58 + 8);
+            int frameH = availH - dp(12 + 52 + 8);
             int cardW = Math.round(frameH * 16f / 9f) + dp(16);
             int maxW = main.getWidth() - dp(12) - dp(12) - dp(340);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1078,7 +1079,7 @@ public class MainActivity extends Activity {
             ws.setDomStorageEnabled(true);
             ws.setGeolocationEnabled(true);
             ws.setUserAgentString(chromeUserAgent(ws.getUserAgentString()));
-            mapWeb.setBackgroundColor(Color.parseColor("#1d2433"));
+            mapWeb.setBackgroundColor(Color.parseColor("#1B1F25"));
             mapWeb.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -1423,9 +1424,15 @@ public class MainActivity extends Activity {
     private void buildDock() {
         dock.removeAllViews();
         float d = getResources().getDisplayMetrics().density;
+        boolean addShown = false;
         for (int i = 0; i < DOCK_SLOTS; i++) {
             final int slot = i;
             final String pkg = dockSlot(i);
+            // one "Add" button is enough; the other empty slots stay hidden
+            if (pkg.isEmpty()) {
+                if (addShown) continue;
+                addShown = true;
+            }
 
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -1446,10 +1453,9 @@ public class MainActivity extends Activity {
             ImageView icon = new ImageView(this);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
             icon.setLayoutParams(ilp);
-            icon.setElevation(3 * d);
 
             TextView label = new TextView(this);
-            label.setTextColor(0xFFAEB9D0);
+            label.setTextColor(0xFFA3ABB8);
             label.setTextSize(12);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1467,7 +1473,6 @@ public class MainActivity extends Activity {
                 icon.setPadding(pad, pad, pad, pad);
                 icon.setImageResource(R.drawable.ic_add);
                 icon.setColorFilter(0x8CFFFFFF);
-                icon.setElevation(0);
                 label.setText(pkg.isEmpty() ? "Add" : "Not installed");
             } else {
                 Drawable dr = appIcon(pkg);

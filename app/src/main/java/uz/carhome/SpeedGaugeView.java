@@ -3,10 +3,8 @@ package uz.carhome;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.View;
@@ -40,13 +38,12 @@ public class SpeedGaugeView extends View {
         arc.setStrokeCap(Paint.Cap.ROUND);
         number.setColor(Color.WHITE);
         number.setTextAlign(Paint.Align.CENTER);
-        number.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        unit.setColor(0xFF8C9AB8);
+        number.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        unit.setColor(0xFFA3ABB8);
         unit.setTextAlign(Paint.Align.CENTER);
-        unit.setLetterSpacing(0.12f);
         unit.setTextSize(12 * getResources().getDisplayMetrics().scaledDensity);
-        track.setStrokeWidth(8 * d);
-        arc.setStrokeWidth(8 * d);
+        track.setStrokeWidth(5 * d);
+        arc.setStrokeWidth(5 * d);
     }
 
     public void setSpeed(int kmh) {
@@ -62,13 +59,7 @@ public class SpeedGaugeView extends View {
         float cx = w / 2f;
         float cy = h / 2f + size * 0.06f;
         box.set(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
-        SweepGradient g = new SweepGradient(cx, cy,
-                new int[]{0xFF22D3EE, 0xFF3D8BFF, 0xFF6A5CFF, 0xFF22D3EE},
-                new float[]{0f, SWEEP / 360f * 0.5f, SWEEP / 360f, 1f});
-        Matrix m = new Matrix();
-        m.setRotate(START, cx, cy);
-        g.setLocalMatrix(m);
-        arc.setShader(g);
+        arc.setColor(0xFF35D0BA);
         number.setTextSize(size * 0.34f);
     }
 
@@ -86,6 +77,6 @@ public class SpeedGaugeView extends View {
         float cx = box.centerX();
         float cy = box.centerY();
         c.drawText(String.valueOf(Math.round(shown)), cx, cy + number.getTextSize() * 0.36f, number);
-        c.drawText("KM/H", cx, cy + number.getTextSize() * 0.36f + unit.getTextSize() * 1.9f, unit);
+        c.drawText("km/h", cx, cy + number.getTextSize() * 0.36f + unit.getTextSize() * 1.9f, unit);
     }
 }

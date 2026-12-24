@@ -101,10 +101,10 @@
                         android:clickable="true"
                         android:focusable="true">
                         <ImageView android:layout_width="20dp" android:layout_height="20dp"
-                            android:src="@drawable/ic_nav" />
+                            android:src="@drawable/ic_nav" android:tint="#0A0C0F" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:id="@+id/navLabel" android:layout_marginStart="6dp" android:text="Navigate"
-                            android:textColor="@color/text" android:textSize="15sp"
+                            android:textColor="#0A0C0F" android:textSize="15sp"
                             android:fontFamily="sans-serif-medium" />
                     </LinearLayout>
                 </LinearLayout>
@@ -147,10 +147,10 @@
                 <TextView android:id="@+id/tvTime"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:textColor="@color/text" android:textSize="62sp"
-                    android:fontFamily="sans-serif-thin" android:includeFontPadding="false"
+                    android:fontFamily="sans-serif-light" android:includeFontPadding="false"
                     android:letterSpacing="0.02" android:text="00:00" />
                 <TextView android:id="@+id/tvDate" style="@style/SmallLabel"
-                    android:layout_marginTop="8dp" android:letterSpacing="0.12" android:text="" />
+                    android:layout_marginTop="6dp" android:text="" />
                 <!-- Theater view: weather shown here, the weather card is hidden -->
                 <LinearLayout
                     android:id="@+id/clockWx"
@@ -246,7 +246,6 @@
                     android:background="@drawable/art_bg"
                     android:padding="23dp"
                     android:scaleType="fitCenter"
-                    android:elevation="4dp"
                     android:src="@drawable/ic_music" />
 
                 <LinearLayout
@@ -289,11 +288,11 @@
                     android:layout_width="50dp" android:layout_height="50dp"
                     android:padding="13dp" android:src="@drawable/ic_prev" />
                 <ImageView android:id="@+id/btnPlay"
+                    android:tint="#0A0C0F"
                     android:layout_width="64dp" android:layout_height="64dp"
                     android:layout_marginStart="10dp"
                     android:padding="17dp"
                     android:background="@drawable/btn_play"
-                    android:elevation="8dp"
                     android:clickable="true" android:focusable="true"
                     android:src="@drawable/ic_play" />
                 <ImageView android:id="@+id/btnNext" style="@style/IconBtn"
@@ -312,7 +311,7 @@
             android:gravity="center"
             android:orientation="horizontal"
             android:paddingStart="10dp"
-            android:paddingEnd="10dp" />
+            android:paddingEnd="10dp"     android:background="@android:color/transparent" />
     </LinearLayout>
 
     <!-- Fullscreen video -->

@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android"><item android:state_pressed="true"><shape android:shape="oval"><gradient android:angle="315" android:startColor="#2F6FD0" android:endColor="#5547D0"/></shape></item><item><shape android:shape="oval"><gradient android:angle="315" android:startColor="#3D8BFF" android:endColor="#6A5CFF"/></shape></item></selector>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"><item android:state_pressed="true"><shape android:shape="oval"><solid android:color="#28A493"/></shape></item><item><shape android:shape="oval"><solid android:color="#35D0BA"/></shape></item></selector>
