@@ -965,7 +965,7 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> {
             if (done[0]) return;
             done[0] = true;
-            applyLayout(change, true);
+            applyLayout(change, false);
         }, 400);
     }
 
@@ -986,11 +986,12 @@ public class MainActivity extends Activity {
         return ua.replace("; wv", "").replaceAll("Version/\\d+(\\.\\d+)* ", "");
     }
 
-    /** Dock YouTube button: show YouTube here, in theater view, instead of leaving Car Home. */
-    private void showYouTubePanel() {
-        if (customView != null) return;
-        if (ytMode == YT_THEATER && ytCard.getVisibility() == View.VISIBLE) return;
-        changeLayout(() -> setYtMode(YT_THEATER));
+    /** Dock YouTube button: pause the panel's video, then open the real YouTube app. */
+    private void launchYouTubeApp() {
+        webView.evaluateJavascript("window.__carhomeHold=true;"
+                + "document.querySelectorAll('video').forEach(function(v){try{v.pause()}catch(e){}})", null);
+        resumeYtWhenShown = false;
+        launchPackage(YT_PKG);
     }
 
     /** Panel ↗ button: pause the panel and continue the same video in the YouTube app. */
@@ -1491,7 +1492,7 @@ public class MainActivity extends Activity {
                 } else {
                     if (windowsMode && YT_PKG.equals(pkg)) openWindow(YT_PKG, ytFrame());
                     else if (windowsMode && NAVI_PKG.equals(pkg)) openWindow(NAVI_PKG, mapContainer);
-                    else if (YT_PKG.equals(pkg)) showYouTubePanel();
+                    else if (YT_PKG.equals(pkg)) launchYouTubeApp();
                     else launchPackage(pkg);
                 }
             });
