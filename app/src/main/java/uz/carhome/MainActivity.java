@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
     private View customView;
     private WebView mapWeb;
     private boolean webMapCentred = false;
+    private String mapFollowJs = "";
+    private Location mapLoadedFor;
+    private long mapLoadedAt = 0;
     private WebChromeClient.CustomViewCallback customCallback;
 
     private TextView tvTime, tvDate, tvWeatherTemp, tvWeatherText, tvCity, tvHiLo;
@@ -120,6 +123,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         keepPlayingJs = loadAsset("keep_playing.js");
+        mapFollowJs = loadAsset("map_follow.js");
         prefs = getSharedPreferences("carhome", MODE_PRIVATE);
 
         ytCard = findViewById(R.id.ytCard);
@@ -304,7 +308,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("MissingPermission")
     private void startLocation() {
         try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locationListener);
                 Location l = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 if (l != null) lastLocation = l;
@@ -312,7 +316,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
         try {
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (locationManager.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60000, 100, locationListener);
                 if (lastLocation == null) {
                     lastLocation = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
@@ -325,6 +329,9 @@ public class MainActivity extends Activity {
     private final LocationListener locationListener = new LocationListener() {
         @Override
         public void onLocationChanged(Location l) {
+            // a rough network position must not pull the map away from a fresh GPS fix
+            if (!LocationManager.GPS_PROVIDER.equals(l.getProvider()) && lastFixTime != 0
+                    && SystemClock.elapsedRealtime() - lastFixTime < 30000) return;
             lastLocation = l;
             if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) {
                 lastFixTime = SystemClock.elapsedRealtime();
@@ -334,6 +341,7 @@ public class MainActivity extends Activity {
             }
             if (!weatherFromGps) loadWeather();
             if (!webMapCentred && mapWeb != null && mapWeb.getParent() != null) loadWebMap();
+            else feedMap(l);
         }
 
         @Override
@@ -1077,6 +1085,23 @@ public class MainActivity extends Activity {
                     String scheme = request.getUrl().getScheme();
                     return !("http".equals(scheme) || "https".equals(scheme));
                 }
+
+                @Override
+                public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                    view.evaluateJavascript(mapFollowJs, null);
+                }
+
+                @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    view.evaluateJavascript(mapFollowJs, null);
+                }
+
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    view.evaluateJavascript(mapFollowJs, null);
+                    mapLoadedAt = SystemClock.elapsedRealtime();
+                    if (lastLocation != null) feedMap(lastLocation);
+                }
             });
             mapWeb.setWebChromeClient(new WebChromeClient() {
                 @Override
@@ -1098,8 +1123,25 @@ public class MainActivity extends Activity {
         double lat = lastLocation != null ? lastLocation.getLatitude() : DEFAULT_LAT;
         double lon = lastLocation != null ? lastLocation.getLongitude() : DEFAULT_LON;
         mapWeb.loadUrl(String.format(Locale.US,
-                "https://yandex.uz/maps/?l=trf&ll=%.6f%%2C%.6f&z=16", lon, lat));
+                "https://yandex.uz/map-widget/v1/?l=map%%2Ctrf&ll=%.6f%%2C%.6f&z=16&lang=ru_RU&theme=dark", lon, lat));
         webMapCentred = lastLocation != null;
+        mapLoadedFor = lastLocation;
+        mapLoadedAt = 0;
+    }
+
+    /** Passes a GPS fix to the map page, which then follows the car. */
+    private void feedMap(Location l) {
+        if (windowsMode || mapWeb == null || mapWeb.getParent() == null || mapLoadedAt == 0) return;
+        mapWeb.evaluateJavascript(String.format(Locale.US,
+                "window.__carhomePos?window.__carhomePos(%.6f,%.6f,%.1f,%s,%s):'nobutton'",
+                l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 30f,
+                l.hasBearing() ? String.valueOf(l.getBearing()) : "null",
+                l.hasSpeed() ? String.valueOf(l.getSpeed()) : "null"), r -> {
+            // Fallback if Yandex changes its page: reload around the car, but not often
+            if (r != null && r.contains("nobutton") && mapLoadedFor != null
+                    && mapLoadedFor.distanceTo(l) > 400
+                    && SystemClock.elapsedRealtime() - mapLoadedAt > 30000) loadWebMap();
+        });
     }
 
     private void pickWidget() {
