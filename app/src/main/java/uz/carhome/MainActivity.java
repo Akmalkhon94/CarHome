@@ -246,8 +246,9 @@ public class MainActivity extends Activity {
             handler.postDelayed(this::openWindows, 300);
             return;
         }
-        // Home pressed while already on the home screen: show both panels again
-        if (customView == null && (ytMode != YT_NORMAL || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
+        // Home always returns to the normal view, also from YouTube's own full screen
+        if (customView != null) hideCustomView();
+        if ((ytMode != YT_NORMAL || ytCard.getVisibility() != View.VISIBLE || mapCard.getVisibility() != View.VISIBLE)) {
             changeLayout(() -> {
                 setYtMode(YT_NORMAL);
                 ytCard.setVisibility(View.VISIBLE);
@@ -853,7 +854,7 @@ public class MainActivity extends Activity {
             int availH = main.getHeight() - dp(12) - (dock.getHeight() + dp(12));
             int frameH = availH - dp(12 + 58 + 8);
             int cardW = Math.round(frameH * 16f / 9f) + dp(16);
-            int maxW = main.getWidth() - dp(12) - dp(12) - dp(280);
+            int maxW = main.getWidth() - dp(12) - dp(12) - dp(340);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     Math.min(cardW, maxW), ViewGroup.LayoutParams.MATCH_PARENT, 0);
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
@@ -945,18 +946,30 @@ public class MainActivity extends Activity {
      * playing, applies the change, then lets YouTube re-measure and resumes it.
      */
     private void changeLayout(Runnable change) {
+        final boolean[] done = {false};
         webView.evaluateJavascript("window.__carhomeState?window.__carhomeState():'idle'", r -> {
-            boolean playing = r != null && r.contains("playing");
-            change.run();
-            if (ytCard.getVisibility() != View.VISIBLE) {
-                if (playing) resumeYtWhenShown = true;
-            } else if (playing || resumeYtWhenShown) {
-                resumeYtWhenShown = false;
-                webView.postDelayed(() -> webView.evaluateJavascript(
-                        "window.__carhomeResume&&window.__carhomeResume()", null), 800);
-            }
-            mapContainer.postDelayed(this::resizeWidget, 300);
+            if (done[0]) return;
+            done[0] = true;
+            applyLayout(change, r != null && r.contains("playing"));
         });
+        // a busy or frozen YouTube page must never block the buttons
+        handler.postDelayed(() -> {
+            if (done[0]) return;
+            done[0] = true;
+            applyLayout(change, true);
+        }, 400);
+    }
+
+    private void applyLayout(Runnable change, boolean playing) {
+        change.run();
+        if (ytCard.getVisibility() != View.VISIBLE) {
+            if (playing) resumeYtWhenShown = true;
+        } else if (playing || resumeYtWhenShown) {
+            resumeYtWhenShown = false;
+            webView.postDelayed(() -> webView.evaluateJavascript(
+                    "window.__carhomeResume&&window.__carhomeResume()", null), 800);
+        }
+        mapContainer.postDelayed(this::resizeWidget, 300);
     }
 
     static String chromeUserAgent(String ua) {
